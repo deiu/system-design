@@ -1,0 +1,1631 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Time-Series Database Design — Staff Engineer Reference</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --blue: #58a6ff;
+      --green: #3fb950;
+      --orange: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+      --teal: #39d353;
+      --pink: #f778ba;
+      --c-frame: #3498db;
+      --c-est: #27ae60;
+      --c-sketch: #e67e22;
+      --c-zoom: #8e44ad;
+      --c-harden: #e74c3c;
+      --c-wrap: #16a085;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Helvetica, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      display: flex;
+    }
+
+    nav {
+      width: 220px;
+      min-width: 220px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 24px 0;
+      flex-shrink: 0;
+      order: 1;
+    }
+
+    nav h2 {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 0 20px 12px;
+    }
+
+    nav a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 20px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      border-right: 3px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+    }
+
+    nav a:hover {
+      color: var(--text);
+    }
+
+    nav a.frame {
+      border-right-color: var(--c-frame);
+      color: #7fbde8;
+    }
+
+    nav a.est {
+      border-right-color: var(--c-est);
+      color: #6ec47f;
+    }
+
+    nav a.sketch {
+      border-right-color: var(--c-sketch);
+      color: #d9a05a;
+    }
+
+    nav a.zoom {
+      border-right-color: var(--c-zoom);
+      color: #b07dd4;
+    }
+
+    nav a.harden {
+      border-right-color: var(--c-harden);
+      color: #e87c75;
+    }
+
+    nav a.wrap {
+      border-right-color: var(--c-wrap);
+      color: #4dbfa9;
+    }
+
+    main {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .page-header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 32px 48px 28px;
+    }
+
+    .page-header h1 {
+      font-size: 26px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .page-header p {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .header-meta {
+      display: flex;
+      gap: 16px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid;
+    }
+
+    .badge.scale {
+      color: var(--orange);
+      border-color: #5a4010;
+      background: #1f1a0e;
+    }
+
+    .badge.type {
+      color: var(--blue);
+      border-color: #0c2a4a;
+      background: #0d1e33;
+    }
+
+    .badge.time {
+      color: var(--green);
+      border-color: #0d3318;
+      background: #0c1f12;
+    }
+
+    .badge.warn {
+      color: var(--red);
+      border-color: #3a1010;
+      background: #1a0808;
+    }
+
+    section {
+      padding: 40px 48px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    section:last-child {
+      border-bottom: none;
+    }
+
+    .phase-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .phase-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .phase-label h2 {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .phase-label .time-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 22px;
+      margin-bottom: 16px;
+    }
+
+    .card h3 {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+    }
+
+    .scope-box {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.9;
+    }
+
+    .scope-in {
+      color: var(--green);
+    }
+
+    .scope-out {
+      color: var(--red);
+    }
+
+    .scope-key {
+      color: var(--muted);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    th {
+      background: #1c2128;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      padding: 9px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 9px 14px;
+      border-bottom: 1px solid #21262d;
+      vertical-align: top;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    td code {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--pink);
+    }
+
+    .code-block {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.7;
+      overflow-x: auto;
+      margin-bottom: 16px;
+      color: #c9d1d9;
+    }
+
+    .code-block .kw {
+      color: var(--purple);
+    }
+
+    .code-block .ty {
+      color: var(--blue);
+    }
+
+    .code-block .cm {
+      color: var(--muted);
+    }
+
+    .code-block .st {
+      color: var(--green);
+    }
+
+    .code-block .nm {
+      color: var(--orange);
+    }
+
+    ul.bullets {
+      list-style: none;
+      padding: 0;
+      margin-bottom: 16px;
+    }
+
+    ul.bullets li {
+      padding: 5px 0 5px 20px;
+      position: relative;
+      color: var(--text);
+    }
+
+    ul.bullets li::before {
+      content: "▸";
+      position: absolute;
+      left: 0;
+      color: var(--muted);
+    }
+
+    .callout {
+      border-radius: 6px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      border-left: 3px solid;
+      font-size: 13px;
+    }
+
+    .callout.staff {
+      background: #1a1430;
+      border-color: var(--purple);
+      color: #cbb8f5;
+    }
+
+    .callout.warn {
+      background: #1f1a0e;
+      border-color: var(--orange);
+      color: #e8c57a;
+    }
+
+    .callout.info {
+      background: #0d1e33;
+      border-color: var(--blue);
+      color: #8ec5f5;
+    }
+
+    .callout.risk {
+      background: #1e0d0d;
+      border-color: var(--red);
+      color: #f08080;
+    }
+
+    .callout strong {
+      font-weight: 700;
+    }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      text-align: center;
+    }
+
+    .metric-card .val {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--blue);
+      margin-bottom: 4px;
+    }
+
+    .metric-card .lbl {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    .metric-card .sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .tech-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 12px 0;
+      border-bottom: 1px solid #21262d;
+    }
+
+    .tech-row:last-child {
+      border-bottom: none;
+    }
+
+    .tech-name {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--pink);
+      min-width: 150px;
+      padding-top: 1px;
+    }
+
+    .tech-use {
+      color: var(--text);
+      font-size: 13px;
+      flex: 1;
+    }
+
+    .tech-tradeoff {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .checklist {
+      list-style: none;
+      padding: 0;
+    }
+
+    .checklist li {
+      display: flex;
+      gap: 10px;
+      padding: 6px 0;
+      border-bottom: 1px solid #21262d;
+      font-size: 13px;
+    }
+
+    .checklist li:last-child {
+      border-bottom: none;
+    }
+
+    .check-icon {
+      color: var(--green);
+      font-size: 14px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .check-icon.warn {
+      color: var(--orange);
+    }
+
+    .check-text {
+      flex: 1;
+    }
+
+    .check-text strong {
+      color: var(--text);
+    }
+
+    .check-text span {
+      color: var(--muted);
+    }
+
+    .tradeoff-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+    }
+
+    .tradeoff-item h4 {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .tradeoff-item .chose {
+      color: var(--green);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .gave {
+      color: var(--orange);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .when {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .diagram-wrap {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+
+    .schema-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: #0d1117;
+      border-radius: 4px;
+      border-left: 2px solid var(--border);
+    }
+
+    .tier-row {
+      display: flex;
+      gap: 0;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .tier-cell {
+      flex: 1;
+      padding: 14px 16px;
+      border-right: 1px solid var(--border);
+    }
+
+    .tier-cell:last-child {
+      border-right: none;
+    }
+
+    .tier-cell .tier-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 6px;
+    }
+
+    .tier-cell .tier-val {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .tier-cell .tier-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .tier-hot {
+      background: #1a1206;
+    }
+
+    .tier-warm {
+      background: #0d1e14;
+    }
+
+    .tier-cold {
+      background: #0d1520;
+    }
+
+    #frame .phase-dot {
+      background: var(--c-frame);
+    }
+
+    #frame .phase-label h2 {
+      color: #7fbde8;
+    }
+
+    #est .phase-dot {
+      background: var(--c-est);
+    }
+
+    #est .phase-label h2 {
+      color: #6ec47f;
+    }
+
+    #sketch .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #sketch .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #models .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #models .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #tech .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #tech .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #zoom .phase-dot {
+      background: var(--c-zoom);
+    }
+
+    #zoom .phase-label h2 {
+      color: #b07dd4;
+    }
+
+    #harden .phase-dot {
+      background: var(--c-harden);
+    }
+
+    #harden .phase-label h2 {
+      color: #e87c75;
+    }
+
+    #wrap .phase-dot {
+      background: var(--c-wrap);
+    }
+
+    #wrap .phase-label h2 {
+      color: #4dbfa9;
+    }
+
+    @media (max-width: 900px) {
+
+      .grid-2,
+      .grid-3,
+      .metrics-row {
+        grid-template-columns: 1fr;
+      }
+
+      nav {
+        display: none;
+      }
+
+      section {
+        padding: 28px 24px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <main>
+
+    <div class="page-header">
+      <h1>Time-Series Database Design</h1>
+      <p>Write-optimized storage engine for millions of metrics per second with sub-second range query latency. Staff Engineer reference.</p>
+      <div class="header-meta">
+        <span class="badge scale">Fleet scale &middot; 1M writes/sec</span>
+        <span class="badge type">Storage Engine Archetype</span>
+        <span class="badge time">60-minute interview</span>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 1: FRAME -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="frame">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 1: Frame</h2>
+        <span class="time-badge">0&ndash;5 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Clarifying Questions Asked</h3>
+          <ul class="bullets">
+            <li>What is the primary write workload? <strong style="color:var(--blue)">1 million metric data points per second ingested continuously from 500k active time series.</strong></li>
+            <li>What is the primary read workload? <strong style="color:var(--blue)">Dashboard queries: avg/max/min over time windows (5 min to 1 year); tag-based filtering (e.g., host:web-01); 10,000 concurrent dashboard users.</strong></li>
+            <li>Query latency target? <strong style="color:var(--blue)">p99 range query over 24h window: &lt; 500ms. Real-time queries (last 5 min): &lt; 50ms.</strong></li>
+            <li>Data model? <strong style="color:var(--blue)">Each data point: (metric_name, tags:map[string]string, timestamp_ns: int64, value: float64). Tags are the dimensionality.</strong></li>
+            <li>Retention? <strong style="color:var(--blue)">15 seconds resolution: 15 days. 1-minute resolution: 15 months. 1-hour resolution: 5 years.</strong></li>
+            <li>Max cardinality? <strong style="color:var(--blue)">Up to 10 billion unique time series (metric_name &times; tag combination). Active series per customer: up to 10 million.</strong></li>
+            <li>Multi-tenant? <strong style="color:var(--blue)">Yes. 10,000 organizations. Per-org isolation required; no cross-org queries.</strong></li>
+            <li>Durability? <strong style="color:var(--blue)">No data loss. An acknowledged write must survive a single node failure.</strong></li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Problem Statement + Scope</h3>
+          <div class="scope-box">
+            <div><span class="scope-key">Problem:</span> A write-optimized TSDB that ingests 1M data<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;points/sec, compresses them efficiently on disk,<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;and serves range queries with sub-second latency<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;with tiered retention.</div>
+            <br>
+            <div><span class="scope-in">&#10003; In scope:</span><br>
+              &nbsp;&nbsp;write path (WAL + memtable + SST flush)<br>
+              &nbsp;&nbsp;read path (range scan + merge)<br>
+              &nbsp;&nbsp;compression (delta-of-delta timestamps, XOR floats)<br>
+              &nbsp;&nbsp;tiered retention (rollup from 15s &rarr; 1min &rarr; 1h)<br>
+              &nbsp;&nbsp;tag-based index (inverted series index)
+            </div>
+            <br>
+            <div><span class="scope-out">&#10007; Out of scope:</span><br>
+              &nbsp;&nbsp;metric ingestion API (pre-existing)<br>
+              &nbsp;&nbsp;alerting evaluation<br>
+              &nbsp;&nbsp;streaming joins across metrics<br>
+              &nbsp;&nbsp;ML/anomaly detection
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> Before sketching the storage engine, confirm the access pattern: "Almost all reads are recent data (last 24h) and almost all writes are at the current timestamp." This means hot data must be in memory or on fast SSD, and the write path must be sequential (never random IO). The entire architecture flows from this: LSM-tree, WAL, in-memory chunk, periodic flush to immutable SST files. Do not start with a B-tree.
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 2: ESTIMATE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="est">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 2: Estimate</h2>
+        <span class="time-badge">5&ndash;10 min</span>
+      </div>
+
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="val">1M/sec</div>
+          <div class="lbl">Write Rate</div>
+          <div class="sub">given</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~16 MB/s</div>
+          <div class="lbl">Raw Bytes/sec</div>
+          <div class="sub">1M &times; 16 bytes/pt: 8B timestamp + 8B float</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~1.4 TB</div>
+          <div class="lbl">Raw Storage/day</div>
+          <div class="sub">16MB/s &times; 86,400</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~70 GB/day</div>
+          <div class="lbl">After Compression</div>
+          <div class="sub">20:1 compression with delta-of-delta + XOR</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Estimation Table</h3>
+        <table>
+          <tr>
+            <th>Layer</th>
+            <th>Scale</th>
+            <th>Technology</th>
+            <th>Shards / Partitions</th>
+            <th>Replicas</th>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--orange);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data in Transit</td>
+          </tr>
+          <tr>
+            <td>Ingest write path</td>
+            <td style="color:var(--blue)">1M pts/sec &middot; 16 MB/s raw</td>
+            <td><code>WAL on SSD</code></td>
+            <td>series_id sharded (explicit)</td>
+            <td>n/a (WAL per-node; Kafka replay on crash)</td>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--green);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest</td>
+          </tr>
+          <tr>
+            <td>Hot tier (compressed &middot; 15d)</td>
+            <td style="color:var(--red)">~1 TB</td>
+            <td><code>SSD-backed TSDB</code> (series_id sharded)</td>
+            <td>1 TB &divide; node SSD (see ref table)</td>
+            <td>3</td>
+          </tr>
+          <tr>
+            <td>Warm tier (1-min rollup &middot; 15mo)</td>
+            <td style="color:var(--orange)">~1.5 TB</td>
+            <td><code>SSD-backed TSDB</code></td>
+            <td>1.5 TB &divide; node capacity (see ref table)</td>
+            <td>2</td>
+          </tr>
+          <tr>
+            <td>Cold tier (1-hr rollup &middot; 5yr)</td>
+            <td style="color:var(--green)">~50 GB</td>
+            <td><code>S3</code></td>
+            <td>n/a (object store)</td>
+            <td>3 (S3 default)</td>
+          </tr>
+          <tr>
+            <td>Series index (10B unique series)</td>
+            <td style="color:var(--orange)">~500 GB</td>
+            <td><code>SSD + RAM</code> (series_id sharded)</td>
+            <td>500 GB &divide; node RAM (see ref table)</td>
+            <td>2</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Storage Sizing</h3>
+          <table>
+            <tr><th>Metric</th><th>Value</th></tr>
+            <tr><td>Data points/sec</td><td style="color:var(--blue)">1,000,000</td></tr>
+            <tr><td>Raw bytes/pt</td><td>16 B (timestamp 8B + value 8B)</td></tr>
+            <tr><td>Raw throughput</td><td>16 MB/s</td></tr>
+            <tr><td>Raw storage/day</td><td style="color:var(--red)">1.4 TB</td></tr>
+            <tr><td>Compression ratio (Gorilla-like)</td><td style="color:var(--green)">20:1</td></tr>
+            <tr><td>Compressed storage/day</td><td style="color:var(--green)">70 GB</td></tr>
+            <tr><td>Compressed 15-day hot tier</td><td style="color:var(--orange)">~1 TB</td></tr>
+            <tr><td>1-min rollup/day</td><td>~3.5 GB (1/24 of 15s samples, pre-aggregated)</td></tr>
+            <tr><td>1-min rollup 15 months</td><td>~1.5 TB</td></tr>
+            <tr><td>1-hr rollup 5 years</td><td style="color:var(--green)">~50 GB</td></tr>
+            <tr><td>Series index size (10B unique series)</td><td style="color:var(--orange)">~500 GB</td></tr>
+          </table>
+        </div>
+
+        <div class="card">
+          <h3>Architectural Consequences</h3>
+          <ul class="bullets">
+            <li><strong>16 MB/s sequential write</strong> = ~60 GB/hour. Single-node NVMe SSD can absorb this for the WAL. But a single node cannot hold 10B series index (500 GB) + hot chunk data in RAM &rarr; sharding by series_id required.</li>
+            <li><strong>20:1 compression:</strong> 1.4 TB/day becomes 70 GB/day. Gorilla-style compression is non-negotiable at this scale.</li>
+            <li><strong>10B unique series &times; 8 bytes series_id</strong> = 80 GB for the series ID table alone. Series lookup (tag &rarr; series_id) must use a dedicated inverted index, not the storage engine.</li>
+            <li><strong>Dashboard queries over 24h:</strong> must scan 1,440 1-min chunks per series. Chunk layout (fixed time window per file) enables sequential scan with bounded IO.</li>
+            <li><strong>Tiered retention</strong> means three separate storage layers with different resolutions; rollup workers must run continuously.</li>
+            <li><strong>Sizing class:</strong> Fleet scale (&gt;1M writes/sec, &gt;1 PB across tiers). Sharded engine, separate series index, tiered storage.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Sizing Class</h3>
+        <table>
+          <tr><th>Result</th><th>Class</th><th>Implication</th></tr>
+          <tr>
+            <td style="color:var(--muted)">&lt; 1k QPS, &lt; 1 TB</td>
+            <td style="color:var(--green);font-weight:700">Single machine</td>
+            <td>One Postgres, one app server. Do not over-engineer.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">1k&ndash;100k QPS, 1&ndash;100 TB</td>
+            <td style="color:var(--orange);font-weight:700">Small cluster</td>
+            <td>Horizontal app tier, one primary DB + read replicas, basic caching.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">100k&ndash;1M QPS, 100 TB&ndash;1 PB</td>
+            <td style="color:var(--red);font-weight:700">Distributed system</td>
+            <td>Sharding, Kafka, CDN, purpose-built storage.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">&gt; 1M QPS, &gt; 1 PB</td>
+            <td style="color:var(--purple);font-weight:700">Fleet scale</td>
+            <td>Everything distributed, custom storage, multi-region.</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <strong>Two-number method:</strong> 1M pts/sec &times; 16 bytes = 16 MB/s. That is 1.4 TB/day uncompressed. Compression brings it to 70 GB/day. Over 15 days: 1 TB for hot tier. That fits on a small cluster of NVMe nodes. Without compression, the same data requires 21 TB for 15 days &mdash; an entirely different infrastructure class. Compression is not an optimization; it is a fundamental requirement.
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Infrastructure Reference: Capacity &amp; Throughput per Node</h3>
+        <table>
+          <tr>
+            <th>System</th>
+            <th>Node Storage</th>
+            <th>RAM per Node</th>
+            <th>Write Throughput</th>
+            <th>Read Throughput</th>
+            <th>Key Constraint</th>
+          </tr>
+          <tr>
+            <td><strong>Postgres</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>64&ndash;256 GB</td>
+            <td>1k&ndash;10k writes/sec (ACID + fsync)</td>
+            <td>10k&ndash;100k QPS (indexed)</td>
+            <td>Single writer; read scale via replicas; ~500 connections (use PgBouncer)</td>
+          </tr>
+          <tr>
+            <td><strong>Redis</strong></td>
+            <td>RAM only</td>
+            <td>32&ndash;128 GB usable</td>
+            <td>100k&ndash;500k ops/sec</td>
+            <td>500k&ndash;1M ops/sec</td>
+            <td>RAM is the hard ceiling; single-threaded command loop; Redis Cluster for horizontal scale</td>
+          </tr>
+          <tr>
+            <td><strong>Kafka</strong></td>
+            <td>1&ndash;8 TB disk</td>
+            <td>32&ndash;64 GB (page cache)</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>Partitions are the parallelism unit; max ~4k partitions/broker; throughput scales linearly with brokers</td>
+          </tr>
+          <tr>
+            <td><strong>Cassandra</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>32&ndash;64 GB</td>
+            <td>10k&ndash;100k writes/sec</td>
+            <td>5k&ndash;50k reads/sec</td>
+            <td>Optimized for writes (LSM); reads expensive if not partition-key-aligned; RF=3 typical</td>
+          </tr>
+          <tr>
+            <td><strong>TSDB</strong></td>
+            <td>1&ndash;8 TB SSD</td>
+            <td>32&ndash;128 GB</td>
+            <td>1M&ndash;10M samples/sec</td>
+            <td>100&ndash;1k queries/sec</td>
+            <td>Cardinality is the real limit; ~1 KB RAM per active series; Gorilla ~16 bytes/point</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- DATA MODELS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="models">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Data Models &amp; Schemas</h2>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <h3>Data Point (wire format)</h3>
+            <table>
+              <tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+              <tr>
+                <td><code>metric_name</code></td>
+                <td>string</td>
+                <td>e.g., <code>system.cpu.user</code>; part of series key</td>
+              </tr>
+              <tr>
+                <td><code>tags</code></td>
+                <td>map[string]string</td>
+                <td>e.g., <code>{host: web-01, env: prod}</code>; part of series key</td>
+              </tr>
+              <tr>
+                <td><code>timestamp_ns</code></td>
+                <td>int64</td>
+                <td>Unix nanoseconds; monotonically increasing per series</td>
+              </tr>
+              <tr>
+                <td><code>value</code></td>
+                <td>float64</td>
+                <td>IEEE 754 double</td>
+              </tr>
+            </table>
+            <div class="schema-note">A time series is uniquely identified by (metric_name, sorted(tags)). This key is hashed to a uint64 series_id for storage. All subsequent writes reference series_id, never the raw key, to avoid string comparison on the hot write path.</div>
+          </div>
+
+          <div class="card">
+            <h3>Series Index entry (inverted index, stored in RocksDB or similar)</h3>
+            <table>
+              <tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+              <tr>
+                <td><code>series_id</code></td>
+                <td>uint64</td>
+                <td>hash of (metric_name, sorted_tag_pairs); PRIMARY KEY in index</td>
+              </tr>
+              <tr>
+                <td><code>metric_name</code></td>
+                <td>text</td>
+                <td>forward lookup: series_id &rarr; metric_name</td>
+              </tr>
+              <tr>
+                <td><code>tags</code></td>
+                <td>map[string]string</td>
+                <td>forward lookup: series_id &rarr; tags</td>
+              </tr>
+              <tr>
+                <td><code>first_seen_ns</code></td>
+                <td>int64</td>
+                <td>creation timestamp</td>
+              </tr>
+              <tr>
+                <td><code>last_seen_ns</code></td>
+                <td>int64</td>
+                <td>used for stale series GC</td>
+              </tr>
+              <tr>
+                <td><code>org_id</code></td>
+                <td>text</td>
+                <td>tenant isolation; all queries scoped by org_id</td>
+              </tr>
+              <tr>
+                <td><code>label_index entries</code></td>
+                <td>one entry per (tag_key, tag_value)</td>
+                <td>&rarr; []series_id; inverted index for tag-based filter queries</td>
+              </tr>
+            </table>
+            <div class="schema-note">The inverted index maps <code>(org_id, metric_name, tag_key, tag_value)</code> &rarr; sorted list of series_ids. A tag filter query like <code>host:web-01 AND env:prod</code> computes the intersection of two series_id lists. Intersection on sorted lists is O(n) &mdash; fast.</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <h3>Chunk (in-memory + on-disk unit)</h3>
+            <table>
+              <tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+              <tr>
+                <td><code>series_id</code></td>
+                <td>uint64</td>
+                <td>which series this chunk belongs to</td>
+              </tr>
+              <tr>
+                <td><code>chunk_start_ns</code></td>
+                <td>int64</td>
+                <td>start of this chunk's time window (aligned to e.g. 2h boundary)</td>
+              </tr>
+              <tr>
+                <td><code>num_samples</code></td>
+                <td>int</td>
+                <td>number of data points in this chunk (max 120 for 2h at 60s resolution)</td>
+              </tr>
+              <tr>
+                <td><code>timestamps_compressed</code></td>
+                <td>bytes</td>
+                <td>delta-of-delta encoded, then Varint compressed</td>
+              </tr>
+              <tr>
+                <td><code>values_compressed</code></td>
+                <td>bytes</td>
+                <td>XOR-encoded floats (Gorilla algorithm)</td>
+              </tr>
+              <tr>
+                <td><code>min_ts, max_ts</code></td>
+                <td>int64</td>
+                <td>for fast time-range filtering (skip chunk if outside query window)</td>
+              </tr>
+              <tr>
+                <td><code>checksum</code></td>
+                <td>uint32</td>
+                <td>CRC32 for corruption detection</td>
+              </tr>
+            </table>
+            <div class="schema-note">A chunk covers a fixed time window (2 hours). When a series reaches 120 samples (or the window expires), the chunk is sealed, compressed, and flushed to an SST file. Sealed chunks are immutable. In memory, only the current (open) chunk per series is mutable.</div>
+          </div>
+
+          <div class="card">
+            <h3>SST File layout (on-disk)</h3>
+            <table>
+              <tr><th>Component</th><th>Notes</th></tr>
+              <tr>
+                <td><code>Header</code></td>
+                <td>magic number + schema version + org_id + chunk_start_ns range</td>
+              </tr>
+              <tr>
+                <td><code>Series index block</code></td>
+                <td>sorted list of (series_id, byte_offset_in_file); enables binary search for a given series</td>
+              </tr>
+              <tr>
+                <td><code>Data blocks</code></td>
+                <td>packed chunks, sorted by series_id then time. Each block 64 KB.</td>
+              </tr>
+              <tr>
+                <td><code>Bloom filter</code></td>
+                <td>per-series_id; 1% false positive rate; prevents reading SST files that don't contain the queried series</td>
+              </tr>
+              <tr>
+                <td><code>Footer</code></td>
+                <td>byte offset of series index block + bloom filter block</td>
+              </tr>
+            </table>
+            <div class="schema-note">SST files are immutable once written. Compaction merges multiple SST files for the same time range into a single, sorted, deduplicated file. Bloom filter eliminates 99% of unnecessary SST reads during point lookups.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 3: ARCHITECTURE SKETCH -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="sketch">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 3: Architecture</h2>
+        <span class="time-badge">10&ndash;25 min</span>
+      </div>
+
+      <div class="diagram-wrap">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 900"
+          style="width:100%;min-width:960px;font-family:system-ui,-apple-system,sans-serif;">
+          <rect width="1400" height="900" fill="#0d1117" />
+
+          <!-- Panel separators -->
+          <line x1="460" y1="0" x2="460" y2="900" stroke="#21262d" stroke-width="1" stroke-dasharray="4,4" />
+          <line x1="960" y1="0" x2="960" y2="900" stroke="#21262d" stroke-width="1" stroke-dasharray="4,4" />
+
+          <!-- Panel labels -->
+          <text x="15" y="22" font-size="13" font-weight="700" fill="#d29922" letter-spacing="1.5">WRITE PATH</text>
+          <line x1="0" y1="28" x2="460" y2="28" stroke="#2a2200" stroke-width="1" />
+          <text x="475" y="22" font-size="13" font-weight="700" fill="#39d353" letter-spacing="1.5">STORAGE ENGINE</text>
+          <line x1="460" y1="28" x2="960" y2="28" stroke="#0a2010" stroke-width="1" />
+          <text x="975" y="22" font-size="13" font-weight="700" fill="#58a6ff" letter-spacing="1.5">READ PATH</text>
+          <line x1="960" y1="28" x2="1400" y2="28" stroke="#0c2040" stroke-width="1" />
+
+          <!-- ═══ WRITE PATH (left panel, x: 15-445) ═══ -->
+
+          <!-- Metric Ingestor -->
+          <rect x="120" y="55" width="220" height="62" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5" />
+          <text x="230" y="76" text-anchor="middle" font-size="13" font-weight="700" fill="#58a6ff">Metric Ingestor</text>
+          <text x="230" y="92" text-anchor="middle" font-size="12" fill="#8b949e">validates series key; resolves series_id</text>
+          <text x="230" y="106" text-anchor="middle" font-size="12" fill="#8b949e">from index cache; shards by series_id % N</text>
+
+          <!-- Arrow down -->
+          <line x1="230" y1="117" x2="230" y2="147" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- WAL -->
+          <rect x="100" y="147" width="260" height="62" rx="6" fill="#1c2128" stroke="#d29922" stroke-width="1.5" />
+          <text x="230" y="168" text-anchor="middle" font-size="13" font-weight="700" fill="#d29922">Write-Ahead Log (WAL)</text>
+          <text x="230" y="184" text-anchor="middle" font-size="12" fill="#8b949e">sequential disk write; 1 WAL per shard</text>
+          <text x="230" y="198" text-anchor="middle" font-size="12" fill="#8b949e">crash recovery; 128 MB segments</text>
+
+          <!-- Arrow down -->
+          <line x1="230" y1="209" x2="230" y2="239" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Memtable -->
+          <rect x="90" y="239" width="280" height="62" rx="6" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5" />
+          <text x="230" y="260" text-anchor="middle" font-size="13" font-weight="700" fill="#bc8cff">Memtable / Open Chunks</text>
+          <text x="230" y="276" text-anchor="middle" font-size="12" fill="#8b949e">in-memory: series_id &rarr; open Chunk</text>
+          <text x="230" y="290" text-anchor="middle" font-size="12" fill="#8b949e">sealed when full or time window expires</text>
+
+          <!-- Arrow down -->
+          <line x1="230" y1="301" x2="230" y2="331" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Chunk Flush Queue -->
+          <rect x="110" y="331" width="240" height="52" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1.5" />
+          <text x="230" y="352" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">Chunk Flush Queue</text>
+          <text x="230" y="368" text-anchor="middle" font-size="12" fill="#8b949e">sealed chunks queued for compression + SST write</text>
+
+          <!-- Arrow down -->
+          <line x1="230" y1="383" x2="230" y2="413" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- SST Flusher -->
+          <rect x="100" y="413" width="260" height="62" rx="6" fill="#1c2128" stroke="#39d353" stroke-width="1.5" />
+          <text x="230" y="434" text-anchor="middle" font-size="13" font-weight="700" fill="#39d353">SST Flusher</text>
+          <text x="230" y="450" text-anchor="middle" font-size="12" fill="#8b949e">compresses timestamps (delta-of-delta + varint)</text>
+          <text x="230" y="464" text-anchor="middle" font-size="12" fill="#8b949e">+ values (XOR / Gorilla); writes immutable SST to SSD</text>
+
+          <!-- Arrow right to Storage Engine -->
+          <line x1="360" y1="444" x2="476" y2="444" stroke="#39d353" stroke-width="1.5" marker-end="url(#arrT)" />
+          <text x="395" y="438" font-size="12" fill="#39d353">SST files</text>
+
+          <!-- ═══ STORAGE ENGINE (center panel, x: 475-945) ═══ -->
+
+          <!-- SST Files hot -->
+          <rect x="520" y="55" width="380" height="62" rx="6" fill="#1c2128" stroke="#d29922" stroke-width="1.5" />
+          <text x="710" y="76" text-anchor="middle" font-size="13" font-weight="700" fill="#d29922">SST Files (hot, SSD)</text>
+          <text x="710" y="92" text-anchor="middle" font-size="12" fill="#8b949e">15-day window; 2h chunk files</text>
+          <text x="710" y="106" text-anchor="middle" font-size="12" fill="#8b949e">bloom filter per series</text>
+
+          <!-- Arrow down -->
+          <line x1="710" y1="117" x2="710" y2="147" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Compaction Worker -->
+          <rect x="530" y="147" width="360" height="62" rx="6" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5" />
+          <text x="710" y="168" text-anchor="middle" font-size="13" font-weight="700" fill="#bc8cff">Compaction Worker</text>
+          <text x="710" y="184" text-anchor="middle" font-size="12" fill="#8b949e">merges overlapping SST files; removes tombstoned series</text>
+          <text x="710" y="198" text-anchor="middle" font-size="12" fill="#8b949e">triggered when L0 &gt; 4 files</text>
+
+          <!-- Arrow down -->
+          <line x1="710" y1="209" x2="710" y2="239" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Rollup Worker -->
+          <rect x="530" y="239" width="360" height="62" rx="6" fill="#1c2128" stroke="#3fb950" stroke-width="1.5" />
+          <text x="710" y="260" text-anchor="middle" font-size="13" font-weight="700" fill="#3fb950">Rollup Worker</text>
+          <text x="710" y="276" text-anchor="middle" font-size="12" fill="#8b949e">reads 15s chunks; computes min/max/sum/count per 1-min window</text>
+          <text x="710" y="290" text-anchor="middle" font-size="12" fill="#8b949e">writes to warm tier</text>
+
+          <!-- Arrow down -->
+          <line x1="710" y1="301" x2="710" y2="331" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Warm Storage -->
+          <rect x="510" y="331" width="400" height="62" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5" />
+          <text x="710" y="352" text-anchor="middle" font-size="13" font-weight="700" fill="#58a6ff">Warm Storage (object store / S3)</text>
+          <text x="710" y="368" text-anchor="middle" font-size="12" fill="#8b949e">1-min resolution, 15 months; parquet-like columnar format</text>
+          <text x="710" y="382" text-anchor="middle" font-size="12" fill="#8b949e">~1.5 TB total</text>
+
+          <!-- Arrow down -->
+          <line x1="710" y1="393" x2="710" y2="423" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Cold Archive Worker -->
+          <rect x="540" y="423" width="340" height="52" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1.5" />
+          <text x="710" y="444" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">Cold Archive Worker</text>
+          <text x="710" y="460" text-anchor="middle" font-size="12" fill="#8b949e">reads 1-min chunks; computes 1-hour rollups; writes to cold tier</text>
+
+          <!-- Arrow down -->
+          <line x1="710" y1="475" x2="710" y2="505" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Cold Storage -->
+          <rect x="530" y="505" width="360" height="62" rx="6" fill="#1c2128" stroke="#8b949e" stroke-width="1.5" />
+          <text x="710" y="526" text-anchor="middle" font-size="13" font-weight="700" fill="#8b949e">Cold Storage (S3 Glacier)</text>
+          <text x="710" y="542" text-anchor="middle" font-size="12" fill="#8b949e">1-hour resolution, 5 years; rarely queried</text>
+          <text x="710" y="556" text-anchor="middle" font-size="12" fill="#8b949e">low cost</text>
+
+          <!-- ═══ READ PATH (right panel, x: 975-1385) ═══ -->
+
+          <!-- Query Frontend -->
+          <rect x="1010" y="55" width="360" height="62" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5" />
+          <text x="1190" y="76" text-anchor="middle" font-size="13" font-weight="700" fill="#58a6ff">Query Frontend</text>
+          <text x="1190" y="92" text-anchor="middle" font-size="12" fill="#8b949e">parses query; resolves tags &rarr; series_ids via inverted index</text>
+          <text x="1190" y="106" text-anchor="middle" font-size="12" fill="#8b949e">determines time range tier</text>
+
+          <!-- Arrow down -->
+          <line x1="1190" y1="117" x2="1190" y2="147" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Shard Router -->
+          <rect x="1040" y="147" width="300" height="52" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1.5" />
+          <text x="1190" y="168" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">Shard Router</text>
+          <text x="1190" y="184" text-anchor="middle" font-size="12" fill="#8b949e">fans out to N storage shards by series_id; merges responses</text>
+
+          <!-- Arrow splits -->
+          <line x1="1190" y1="199" x2="1190" y2="219" stroke="#30363d" stroke-width="1.5" />
+          <line x1="1190" y1="219" x2="1080" y2="219" stroke="#30363d" stroke-width="1.5" />
+          <line x1="1190" y1="219" x2="1300" y2="219" stroke="#30363d" stroke-width="1.5" />
+          <line x1="1080" y1="219" x2="1080" y2="239" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+          <line x1="1300" y1="219" x2="1300" y2="289" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- SST Scanner hot -->
+          <rect x="980" y="239" width="220" height="62" rx="6" fill="#1c2128" stroke="#d29922" stroke-width="1.5" />
+          <text x="1090" y="260" text-anchor="middle" font-size="13" font-weight="700" fill="#d29922">SST Scanner (SSD)</text>
+          <text x="1090" y="276" text-anchor="middle" font-size="12" fill="#8b949e">bloom filter check; binary search</text>
+          <text x="1090" y="290" text-anchor="middle" font-size="12" fill="#8b949e">in SST index; decompress</text>
+
+          <text x="1034" y="236" font-size="12" fill="#d29922">Hot</text>
+
+          <!-- S3 Scanner warm -->
+          <rect x="1210" y="289" width="160" height="52" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5" />
+          <text x="1290" y="310" text-anchor="middle" font-size="13" font-weight="700" fill="#58a6ff">S3 Scanner</text>
+          <text x="1290" y="326" text-anchor="middle" font-size="12" fill="#8b949e">prefix scan; columnar</text>
+          <text x="1290" y="338" font-size="12" fill="#8b949e" text-anchor="middle">filter pushdown</text>
+
+          <text x="1244" y="286" font-size="12" fill="#58a6ff">Warm</text>
+
+          <!-- Both merge down -->
+          <line x1="1090" y1="301" x2="1090" y2="390" stroke="#30363d" stroke-width="1.5" />
+          <line x1="1290" y1="341" x2="1290" y2="390" stroke="#30363d" stroke-width="1.5" />
+          <line x1="1090" y1="390" x2="1190" y2="390" stroke="#30363d" stroke-width="1.5" />
+          <line x1="1290" y1="390" x2="1190" y2="390" stroke="#30363d" stroke-width="1.5" />
+          <line x1="1190" y1="390" x2="1190" y2="410" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Merge + Aggregate -->
+          <rect x="1020" y="410" width="340" height="62" rx="6" fill="#1c2128" stroke="#39d353" stroke-width="1.5" />
+          <text x="1190" y="431" text-anchor="middle" font-size="13" font-weight="700" fill="#39d353">Merge + Aggregate</text>
+          <text x="1190" y="447" text-anchor="middle" font-size="12" fill="#8b949e">merges chunks across shards</text>
+          <text x="1190" y="461" text-anchor="middle" font-size="12" fill="#8b949e">computes requested aggregation (avg/max/sum/p99)</text>
+
+          <!-- Arrow down -->
+          <line x1="1190" y1="472" x2="1190" y2="502" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Query Cache -->
+          <rect x="1070" y="502" width="240" height="52" rx="6" fill="#1c2128" stroke="#f85149" stroke-width="1.5" />
+          <text x="1190" y="523" text-anchor="middle" font-size="13" font-weight="700" fill="#f85149">Query Cache</text>
+          <text x="1190" y="539" text-anchor="middle" font-size="12" fill="#8b949e">Redis; 30s TTL for identical queries</text>
+
+          <!-- Arrow down -->
+          <line x1="1190" y1="554" x2="1190" y2="584" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Client -->
+          <rect x="1090" y="584" width="200" height="44" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1.5" />
+          <text x="1190" y="610" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">Client</text>
+
+          <!-- Cross-panel read arrows from Storage Engine to Read Path -->
+          <line x1="960" y1="444" x2="980" y2="444" stroke="#d29922" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#arrO)" />
+          <line x1="960" y1="350" x2="985" y2="350" stroke="#58a6ff" stroke-width="1.5" stroke-dasharray="3,3" marker-end="url(#arrB)" />
+
+          <!-- ═══ SHARED INFRA FOOTER ═══ -->
+          <rect x="20" y="645" width="1360" height="205" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <text x="700" y="663" text-anchor="middle" font-size="13" font-weight="700" fill="#8b949e" letter-spacing="1">SHARED INFRASTRUCTURE</text>
+
+          <text x="190" y="681" text-anchor="middle" font-size="15" font-weight="700" fill="#d29922">Local SSD (WAL + SST)</text>
+          <text x="190" y="697" text-anchor="middle" font-size="12" fill="#6b7880">write-ahead log for crash recovery</text>
+          <text x="190" y="713" text-anchor="middle" font-size="12" fill="#6b7880">hot SST files &middot; NVMe-backed ingestors</text>
+          <text x="190" y="729" text-anchor="middle" font-size="12" fill="#6b7880">acks after WAL sync (fsync)</text>
+
+          <text x="530" y="681" text-anchor="middle" font-size="15" font-weight="700" fill="#39d353">S3 Standard-IA</text>
+          <text x="530" y="697" text-anchor="middle" font-size="12" fill="#6b7880">warm tier &middot; SST / Parquet objects</text>
+          <text x="530" y="713" text-anchor="middle" font-size="12" fill="#6b7880">$0.023/GB/month &middot; 11-nines durability</text>
+          <text x="530" y="729" text-anchor="middle" font-size="12" fill="#6b7880">multi-AZ replication by default</text>
+
+          <text x="870" y="681" text-anchor="middle" font-size="15" font-weight="700" fill="#58a6ff">S3 Glacier</text>
+          <text x="870" y="697" text-anchor="middle" font-size="12" fill="#6b7880">cold archive &middot; 15-month retention</text>
+          <text x="870" y="713" text-anchor="middle" font-size="12" fill="#6b7880">$0.004/GB/month &middot; 3-5h retrieval</text>
+          <text x="870" y="729" text-anchor="middle" font-size="12" fill="#6b7880">columnar format &middot; column pruning</text>
+
+          <text x="1210" y="681" text-anchor="middle" font-size="15" font-weight="700" fill="#f85149">Redis</text>
+          <text x="1210" y="697" text-anchor="middle" font-size="12" fill="#6b7880">query result cache (TTL per resolution)</text>
+          <text x="1210" y="713" text-anchor="middle" font-size="12" fill="#6b7880">cardinality bloom filter</text>
+          <text x="1210" y="729" text-anchor="middle" font-size="12" fill="#6b7880">cluster mode &middot; fails open if unavailable</text>
+
+          <line x1="30" y1="745" x2="1370" y2="745" stroke="#21262d" stroke-width="0.5"/>
+
+          <text x="190" y="758" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="530" y="758" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="870" y="758" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="1210" y="758" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+
+          <text x="190" y="774" text-anchor="middle" font-size="12" fill="#c9a44a">ingestor crash: WAL replays on restart</text>
+          <text x="190" y="790" text-anchor="middle" font-size="12" fill="#c9a44a">un-synced memtable lost (bounded by WAL)</text>
+
+          <text x="530" y="774" text-anchor="middle" font-size="12" fill="#c9a44a">warm-tier reads fail; hot-tier unaffected</text>
+          <text x="530" y="790" text-anchor="middle" font-size="12" fill="#c9a44a">warm flushes buffer locally; S3 is multi-AZ HA</text>
+
+          <text x="870" y="774" text-anchor="middle" font-size="12" fill="#c9a44a">cold queries fail; warm + hot fully unaffected</text>
+          <text x="870" y="790" text-anchor="middle" font-size="12" fill="#c9a44a">retrieval impossible until S3 Glacier recovers</text>
+
+          <text x="1210" y="774" text-anchor="middle" font-size="12" fill="#c9a44a">all queries go to SST scanner directly</text>
+          <text x="1210" y="790" text-anchor="middle" font-size="12" fill="#c9a44a">cache stampede risk; higher p99 on range scans</text>
+
+          <defs>
+            <marker id="arrG" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#30363d" />
+            </marker>
+            <marker id="arrB" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#58a6ff" />
+            </marker>
+            <marker id="arrT" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#39d353" />
+            </marker>
+            <marker id="arrO" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#d29922" />
+            </marker>
+          </defs>
+        </svg>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- TECHNOLOGY DECISIONS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="tech">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Technology Decisions</h2>
+        <span class="time-badge">25&ndash;35 min</span>
+      </div>
+
+      <div class="card">
+        <h3>Component / Choice / Why / Trade-off</h3>
+        <div>
+          <div class="tech-row">
+            <div class="tech-name">Write path</div>
+            <div>
+              <div class="tech-use"><strong>WAL + memtable (LSM-style).</strong> Sequential disk IO for WAL = maximum write throughput; memtable absorbs burst.</div>
+              <div class="tech-tradeoff">Trade-off: memtable must be bounded (max 1 GB per shard); large memtables = longer recovery time.</div>
+            </div>
+          </div>
+          <div class="tech-row">
+            <div class="tech-name">Timestamp compression</div>
+            <div>
+              <div class="tech-use"><strong>Delta-of-delta + varint encoding.</strong> At 60s interval, delta = 60s &rarr; delta-of-delta = 0; encodes to 1 bit per sample.</div>
+              <div class="tech-tradeoff">Trade-off: only works well for regular-interval metrics; irregular timestamps compress less efficiently.</div>
+            </div>
+          </div>
+          <div class="tech-row">
+            <div class="tech-name">Value compression</div>
+            <div>
+              <div class="tech-use"><strong>XOR / Gorilla algorithm.</strong> Adjacent values often similar; XOR of consecutive floats has leading zero runs &rarr; encodes to 1&ndash;6 bits per sample.</div>
+              <div class="tech-tradeoff">Trade-off: lossy compression not used (float precision preserved); random-value series (e.g., unique IDs) compress poorly.</div>
+            </div>
+          </div>
+          <div class="tech-row">
+            <div class="tech-name">Chunk size</div>
+            <div>
+              <div class="tech-use"><strong>2-hour window.</strong> Balances RAM (1 open chunk per active series) vs. IO (sealed chunk flush is one IO op).</div>
+              <div class="tech-tradeoff">Trade-off: too small = too many SST files; too large = slow recovery (must replay large WAL segment).</div>
+            </div>
+          </div>
+          <div class="tech-row">
+            <div class="tech-name">Series index</div>
+            <div>
+              <div class="tech-use"><strong>RocksDB.</strong> LSM-tree; fast scan for (metric_name, tag_key, tag_value) prefix queries; handles 10B keys.</div>
+              <div class="tech-tradeoff">Trade-off: high write amplification during compaction; allocate dedicated disk for series index.</div>
+            </div>
+          </div>
+          <div class="tech-row">
+            <div class="tech-name">Compaction</div>
+            <div>
+              <div class="tech-use"><strong>Size-tiered.</strong> Merges similarly-sized SST files; reduces read amplification.</div>
+              <div class="tech-tradeoff">Trade-off: write amplification increases; balance by setting compaction throttle (MB/s budget).</div>
+            </div>
+          </div>
+          <div class="tech-row">
+            <div class="tech-name">Query cache</div>
+            <div>
+              <div class="tech-use"><strong>Redis (30s TTL).</strong> Eliminates repeated dashboard refreshes; identical query = identical result within 30s.</div>
+              <div class="tech-tradeoff">Trade-off: stale by up to 30s; not used for real-time (&lt;5 min) queries.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- ZOOM: COMPRESSION ALGORITHMS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="zoom">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Zoom: Compression Algorithms</h2>
+        <span class="time-badge">35&ndash;50 min</span>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:16px">
+        <div class="card">
+          <h3>Timestamp Compression (Delta-of-Delta)</h3>
+          <ul class="bullets">
+            <li><strong>Raw:</strong> timestamps in nanoseconds. At 60s interval, raw values are e.g. 1000000000000, 1000060000000000, 1000120000000000.</li>
+            <li><strong>First delta:</strong> 60000000000 (60s in ns). Stored as int64: 8 bytes.</li>
+            <li><strong>Subsequent deltas:</strong> 60000000000 &minus; 60000000000 = 0. Delta-of-delta = 0 for perfectly regular series.</li>
+            <li><strong>Encoding:</strong> if delta-of-delta = 0, encode as a single bit (0). If &ne; 0, encode with a flag + variable-length integer.</li>
+            <li><strong>Result:</strong> a perfectly regular 60s-interval series compresses to 1 bit per timestamp after the first two. For a 120-sample chunk: 120 bits = 15 bytes, down from 960 bytes raw.</li>
+            <li><strong>Irregular intervals</strong> (e.g., event-driven metrics): delta-of-delta &ne; 0 most of the time; falls back to 7-byte encoding. Still 12% of raw size.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Value Compression (XOR / Gorilla)</h3>
+          <ul class="bullets">
+            <li><strong>Raw:</strong> float64 values. For slowly changing metrics (CPU utilization: 45.2, 45.3, 45.1), adjacent values differ only in the least significant bits.</li>
+            <li><strong>XOR step:</strong> XOR of consecutive float64 values. If adjacent values are close, XOR has many leading zeros and trailing zeros.</li>
+            <li><strong>Encoding:</strong> if XOR = 0 (identical values): 1 bit. Otherwise, store the meaningful bits only using a (leading_zeros_count, block_length, meaningful_bits) encoding.</li>
+            <li><strong>Result:</strong> for slowly changing metrics, 1.5&ndash;3 bits per value. For random values (throughput counters that spike): 4&ndash;6 bytes per value (degrades gracefully).</li>
+            <li><strong>Combined:</strong> timestamps + values compressed together. Real-world benchmarks (Gorilla paper, 2015): 1.37 bytes per data point vs. 16 bytes raw = 11.7:1 ratio. With varint improvements: 20:1 at Datadog's scale.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> Interviewers expect you to know that compression is not just a storage optimization &mdash; it changes the read path. Compressed chunks cannot be random-accessed. To read a specific timestamp in the middle of a 2h chunk, you must decompress from the beginning of the chunk. This is acceptable for range queries (you want the full range anyway) but means point queries (give me the value at timestamp T exactly) must still decompress the entire chunk containing T. If point queries are common, add an uncompressed in-memory index of (series_id, timestamp &rarr; chunk_byte_offset). Mention this trade-off explicitly.
+      </div>
+
+      <div class="grid-2">
+        <div class="tradeoff-item">
+          <h4>Chunk size vs. memory</h4>
+          <p style="font-size:12px;color:var(--muted);margin-bottom:8px">2-hour chunk window</p>
+          <div class="chose">Chose: 2h window = 120 samples at 60s interval.</div>
+          <div class="gave">Gave: 500k active series &times; 1 open chunk &times; avg 5 KB = 2.5 GB per shard in RAM.</div>
+          <div class="when">Implication: Shard to keep per-shard memtable under 4 GB. 8 shards &times; 2.5 GB = 20 GB total RAM. Fits on commodity hardware.</div>
+        </div>
+
+        <div class="tradeoff-item">
+          <h4>Size-tiered vs. leveled compaction</h4>
+          <p style="font-size:12px;color:var(--muted);margin-bottom:8px">Compaction strategy</p>
+          <div class="chose">Chose: Size-tiered for the write-heavy hot tier.</div>
+          <div class="gave">Gave: Higher read amplification (must scan multiple SST files for a single series).</div>
+          <div class="when">Implication: At 1M writes/sec, write amplification from leveled compaction would saturate the SSD. Size-tiered keeps write path fast; bloom filters mitigate read amplification.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 5: HARDEN -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="harden">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 5: Harden</h2>
+        <span class="time-badge">50&ndash;55 min</span>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Failure Mode Checklist</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Node crash (memtable lost):</strong> <span>WAL is on disk, written before memtable. On restart, replay WAL to rebuild memtable. Recovery time proportional to WAL segment size (128 MB / 16 MB per sec = 8 seconds max).</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>SST file corruption:</strong> <span>CRC32 checksum on each chunk detected at read time. Corrupted SST files are quarantined. Data recovered from replica node (each SST file replicated to 2 additional nodes via async replication).</span></div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#x26A0;</span>
+            <div class="check-text"><strong>Series cardinality explosion:</strong> <span>A metric with unbounded tag cardinality (e.g., user_id as a tag) creates 10M+ new series per day. Series index grows unbounded. Mitigation: enforce per-org cardinality limit (max 10M active series); reject new series above the limit with a 429 and an alerting callout in the UI.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Rollup worker lag:</strong> <span>If rollup falls behind, warm tier data is stale. Hot tier queries always win: if a query spans a time range partially in hot and partially in warm, hot tier covers the overlap. Rollup lag is tracked as a metric; alert on lag &gt; 10 minutes.</span></div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#x26A0;</span>
+            <div class="check-text"><strong>Shard rebalancing:</strong> <span>When adding nodes, series must be redistributed. Consistent hashing minimizes data movement (only 1/N of series need to move when adding the N+1th node). During rebalancing, queries are routed to both old and new shards; results are merged.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Query timeout on large range:</strong> <span>A query over 1 year of data requires reading warm + cold tier. Enforce max query window per tier: 15 days for real-time, 15 months for 1-min resolution, 5 years for 1-hour resolution. Queries exceeding tier limits return an error with suggested resolution downsampling.</span></div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#x26A0;</span>
+            <div class="check-text"><strong>Clock skew between ingestors:</strong> <span>Ingestors on different hosts have clocks within &plusmn;100ms. Out-of-order writes within a chunk window are accepted (chunk end time = max received timestamp). Out-of-order writes older than the sealed chunk window (&gt; 2h behind) are dropped with a late-arrival counter metric.</span></div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Write Backpressure</h3>
+          <ul class="bullets">
+            <li>WAL disk usage monitored per shard. If WAL exceeds 10 GB (unflushed), apply backpressure to ingestors: return 429 with Retry-After header.</li>
+            <li>Memtable max 4 GB per shard. Exceeding this triggers an emergency chunk flush, prioritized over compaction.</li>
+            <li>Per-org write quota: enforced at the ingestor tier. Default: 100,000 data points/sec/org. Enterprise: configurable up to 10M/sec.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Read Isolation</h3>
+          <ul class="bullets">
+            <li>Compaction and rollup workers run on separate IO threads with IO priority = "idle". Query reads are IO priority = "normal". Ensures queries are never starved by background IO.</li>
+            <li>Query memory budget: each query is allocated max 512 MB RAM for decompression buffers. Queries exceeding this are aborted with a 413 error.</li>
+            <li>Snapshot reads: all SST reads are version-stamped. A long-running query that spans a compaction event reads from the pre-compaction SST snapshot to avoid data inconsistency.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 6: WRAP -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="wrap">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 6: Wrap</h2>
+        <span class="time-badge">55&ndash;60 min</span>
+      </div>
+
+      <div class="grid-3" style="margin-bottom:16px">
+        <div class="card">
+          <h3>What I'd Ship First</h3>
+          <ul class="bullets">
+            <li>WAL + in-memory chunk store. Flushes to local files. No replication yet.</li>
+            <li>Naive query: scan all chunks in memory for matching series_id + time range.</li>
+            <li>Series ID resolution: in-memory hash map of (metric_name, sorted_tags) &rarr; series_id. Fast, but lost on restart. Rebuilt from WAL on restart.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>What I'd Add Next</h3>
+          <ul class="bullets">
+            <li>Delta-of-delta + XOR compression on flush.</li>
+            <li>SST file format with bloom filter per series.</li>
+            <li>RocksDB-backed persistent series index with inverted tag index.</li>
+            <li>Rollup worker for 1-min tier &rarr; S3.</li>
+            <li>Shard replication (2 replicas per shard).</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Known Risks</h3>
+          <ul class="bullets">
+            <li>Cardinality explosion (unbounded tag values) is the most common production incident in TSDB deployments. Enforce limits early.</li>
+            <li>Compaction stalls under high write load are predictable. Pre-test compaction throttle settings under sustained 1M writes/sec before production cutover.</li>
+            <li>The series index (RocksDB) is a separate bottleneck from the storage engine. Monitor RocksDB block cache hit rate; &lt; 90% means the index is slower than the storage engine.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> Close with the insight that made Gorilla famous: "For a monitoring system, you almost never need the exact float64 value. You need to know if CPU was above 90% for the past 5 minutes, not whether it was 90.000000001% or 90.000000002%." This justifies lossy compression for the rollup tiers: compute min/max/sum/count at 15s resolution, store those statistics, and discard the raw floats after 15 days. The hot tier stores exact values; the warm and cold tiers store statistics. This is not a limitation &mdash; it is the right design for observability data.
+      </div>
+    </section>
+
+  </main>
+
+  <nav>
+    <h2>TSDB Design</h2>
+    <a href="#frame" class="frame">Phase 1: Frame</a>
+    <a href="#est" class="est">Phase 2: Estimate</a>
+    <a href="#models" class="sketch">Data Models</a>
+    <a href="#sketch" class="sketch">Architecture</a>
+    <a href="#tech" class="sketch">Tech Decisions</a>
+    <a href="#zoom" class="zoom">Compression</a>
+    <a href="#harden" class="harden">Phase 5: Harden</a>
+    <a href="#wrap" class="wrap">Phase 6: Wrap</a>
+  </nav>
+
+</body>
+
+</html>

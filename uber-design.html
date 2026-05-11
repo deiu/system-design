@@ -1,0 +1,1244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Uber System Design &mdash; Staff Engineer Reference</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:        #0d1117;
+  --surface:   #161b22;
+  --border:    #30363d;
+  --text:      #e6edf3;
+  --muted:     #8b949e;
+  --blue:      #58a6ff;
+  --green:     #3fb950;
+  --orange:    #d29922;
+  --red:       #f85149;
+  --purple:    #bc8cff;
+  --teal:      #39d353;
+  --pink:      #f778ba;
+  --c-frame:   #3498db;
+  --c-est:     #27ae60;
+  --c-sketch:  #e67e22;
+  --c-zoom:    #8e44ad;
+  --c-harden:  #e74c3c;
+  --c-wrap:    #16a085;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Helvetica, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  display: flex;
+}
+
+nav {
+  width: 220px;
+  min-width: 220px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  padding: 24px 0;
+  flex-shrink: 0;
+  order: 1;
+}
+nav h2 {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0 20px 12px;
+}
+nav a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 20px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  border-left: 3px solid transparent;
+  transition: color 0.15s, border-color 0.15s;
+}
+nav a:hover { color: var(--text); }
+nav a.frame   { border-left-color: var(--c-frame);  color: #7fbde8; }
+nav a.est     { border-left-color: var(--c-est);    color: #6ec47f; }
+nav a.sketch  { border-left-color: var(--c-sketch); color: #d9a05a; }
+nav a.zoom    { border-left-color: var(--c-zoom);   color: #b07dd4; }
+nav a.harden  { border-left-color: var(--c-harden); color: #e87c75; }
+nav a.wrap    { border-left-color: var(--c-wrap);   color: #4dbfa9; }
+
+main { flex: 1; min-width: 0; padding: 0; }
+
+.page-header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 32px 48px 28px;
+}
+.page-header h1 { font-size: 26px; font-weight: 700; margin-bottom: 6px; }
+.page-header p  { color: var(--muted); font-size: 14px; }
+.header-meta { display: flex; gap: 16px; margin-top: 14px; flex-wrap: wrap; }
+.badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; border: 1px solid;
+}
+.badge.scale { color: var(--orange); border-color: #5a4010; background: #1f1a0e; }
+.badge.type  { color: var(--blue);   border-color: #0c2a4a; background: #0d1e33; }
+.badge.time  { color: var(--green);  border-color: #0d3318; background: #0c1f12; }
+
+section { padding: 40px 48px; border-bottom: 1px solid var(--border); }
+section:last-child { border-bottom: none; }
+
+.phase-label { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+.phase-dot   { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+.phase-label h2 { font-size: 20px; font-weight: 700; }
+.phase-label .time-badge {
+  font-size: 11px; font-weight: 600; padding: 2px 8px;
+  border-radius: 4px; background: rgba(255,255,255,0.07); color: var(--muted);
+}
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 18px 22px; margin-bottom: 16px; }
+.card h3 { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); margin-bottom: 12px; }
+.card p { margin-bottom: 8px; color: var(--text); }
+.card p:last-child { margin-bottom: 0; }
+
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+
+.scope-box {
+  background: #0d1117; border: 1px solid var(--border); border-radius: 6px;
+  padding: 14px 18px; font-family: "SF Mono","Fira Code",Consolas,monospace;
+  font-size: 12.5px; line-height: 1.8;
+}
+.scope-in  { color: var(--green); }
+.scope-out { color: var(--red); }
+.scope-key { color: var(--muted); }
+
+table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 0; }
+th {
+  background: #1c2128; color: var(--muted); font-size: 11px; font-weight: 700;
+  letter-spacing: 0.8px; text-transform: uppercase; padding: 9px 14px;
+  text-align: left; border-bottom: 1px solid var(--border);
+}
+td { padding: 9px 14px; border-bottom: 1px solid #21262d; vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: rgba(255,255,255,0.02); }
+td code { font-family: "SF Mono",Consolas,monospace; font-size: 11.5px; color: var(--pink); }
+
+ul.bullets { list-style: none; padding: 0; margin-bottom: 16px; }
+ul.bullets li { padding: 5px 0 5px 20px; position: relative; color: var(--text); }
+ul.bullets li::before { content: "▸"; position: absolute; left: 0; color: var(--muted); }
+
+.callout { border-radius: 6px; padding: 12px 16px; margin-bottom: 16px; border-left: 3px solid; font-size: 13px; }
+.callout.staff  { background: #1a1430; border-color: var(--purple); color: #cbb8f5; }
+.callout.warn   { background: #1f1a0e; border-color: var(--orange); color: #e8c57a; }
+.callout.info   { background: #0d1e33; border-color: var(--blue);   color: #8ec5f5; }
+.callout strong { font-weight: 700; }
+
+.metrics-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+.metric-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; text-align: center; }
+.metric-card .val { font-size: 22px; font-weight: 700; color: var(--blue); margin-bottom: 4px; }
+.metric-card .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; }
+.metric-card .sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+.tech-row { display: flex; align-items: flex-start; gap: 14px; padding: 12px 0; border-bottom: 1px solid #21262d; }
+.tech-row:last-child { border-bottom: none; }
+.tech-name { font-family: "SF Mono",Consolas,monospace; font-size: 12px; font-weight: 700; color: var(--pink); min-width: 160px; padding-top: 1px; }
+.tech-use { color: var(--text); font-size: 13px; flex: 1; }
+.tech-tradeoff { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+.checklist { list-style: none; padding: 0; }
+.checklist li { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid #21262d; font-size: 13px; }
+.checklist li:last-child { border-bottom: none; }
+.check-icon { color: var(--green); font-size: 14px; flex-shrink: 0; margin-top: 1px; }
+.check-icon.warn { color: var(--orange); }
+.check-text { flex: 1; }
+.check-text strong { color: var(--text); }
+.check-text span { color: var(--muted); }
+
+.tradeoff-item { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px 20px; }
+.tradeoff-item h4 { font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+.tradeoff-item .chose  { color: var(--green);  font-size: 13px; }
+.tradeoff-item .gave   { color: var(--orange); font-size: 13px; }
+.tradeoff-item .when   { color: var(--muted);  font-size: 12px; margin-top: 6px; }
+
+.diagram-wrap { background: #0d1117; border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; padding: 24px; margin-bottom: 20px; }
+
+.schema-note { font-size: 12px; color: var(--muted); margin-top: 10px; padding: 8px 12px; background: #0d1117; border-radius: 4px; border-left: 2px solid var(--border); }
+
+.state-machine { display: flex; align-items: center; gap: 0; flex-wrap: wrap; margin: 16px 0; }
+.state-box { background: #1c2128; border: 1px solid var(--border); border-radius: 6px; padding: 7px 14px; font-size: 12px; font-family: "SF Mono",Consolas,monospace; color: var(--text); white-space: nowrap; }
+.state-box.active { border-color: var(--blue); color: var(--blue); }
+.state-box.terminal { border-color: var(--green); color: var(--green); }
+.state-arrow { color: var(--muted); padding: 0 6px; font-size: 14px; }
+
+#frame  .phase-dot { background: var(--c-frame); }  #frame  .phase-label h2 { color: #7fbde8; }
+#est    .phase-dot { background: var(--c-est); }    #est    .phase-label h2 { color: #6ec47f; }
+#sketch .phase-dot { background: var(--c-sketch); } #sketch .phase-label h2 { color: #d9a05a; }
+#models .phase-dot { background: var(--c-sketch); } #models .phase-label h2 { color: #d9a05a; }
+#tech   .phase-dot { background: var(--c-sketch); } #tech   .phase-label h2 { color: #d9a05a; }
+#zoom   .phase-dot { background: var(--c-zoom); }   #zoom   .phase-label h2 { color: #b07dd4; }
+#harden .phase-dot { background: var(--c-harden); } #harden .phase-label h2 { color: #e87c75; }
+#wrap   .phase-dot { background: var(--c-wrap); }   #wrap   .phase-label h2 { color: #4dbfa9; }
+
+@media (max-width: 900px) {
+  .grid-2, .grid-3, .metrics-row { grid-template-columns: 1fr; }
+  nav { display: none; }
+  section { padding: 28px 24px; }
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <h2>Uber Design</h2>
+  <a href="#frame"  class="frame" >&#x25B8; Frame</a>
+  <a href="#est"    class="est"   >&#x25B8; Estimate</a>
+  <a href="#models" class="sketch">&#x25B8; Data Models</a>
+  <a href="#sketch" class="sketch">&#x25B8; Architecture</a>
+  <a href="#tech"   class="sketch">&#x25B8; Technology</a>
+  <a href="#zoom"   class="zoom"  >&#x25B8; Zoom: Matching</a>
+  <a href="#harden" class="harden">&#x25B8; Harden</a>
+  <a href="#wrap"   class="wrap"  >&#x25B8; Wrap</a>
+</nav>
+
+<main>
+
+<div class="page-header">
+  <h1>Uber System Design</h1>
+  <p>Ride-sharing marketplace: matching, real-time location tracking, and trip lifecycle at fleet scale. Staff Engineer reference.</p>
+  <div class="header-meta">
+    <span class="badge scale">20M riders &middot; 3M drivers &middot; 15M trips/day</span>
+    <span class="badge type">Real-time Marketplace Archetype</span>
+    <span class="badge time">60-minute interview</span>
+  </div>
+</div>
+
+<!-- PHASE 1: FRAME -->
+<section id="frame">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 1: Frame</h2>
+    <span class="time-badge">0&ndash;5 min</span>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h3>Clarifying Questions Asked</h3>
+      <ul class="bullets">
+        <li>How many users, and what is the DAU split? <strong style="color:var(--blue)">100M total. 20M DAU riders, 3M active drivers.</strong></li>
+        <li>How many trips completed per day? <strong style="color:var(--blue)">15M trips/day.</strong></li>
+        <li>How frequently should location update? <strong style="color:var(--blue)">Driver GPS ping every 4 seconds.</strong></li>
+        <li>Latency requirements? <strong style="color:var(--blue)">Match found within 30s. API p99 under 500ms.</strong></li>
+        <li>What can degrade under load? <strong style="color:var(--blue)">Surge pricing accuracy (&plusmn;60s lag OK). Home screen ETA (~1 min stale OK). Trip history eventual.</strong></li>
+        <li>What cannot degrade? <strong style="color:var(--blue)">Active matching, real-time location during trip, payment processing.</strong></li>
+        <li>Is routing/path-finding in scope? <strong style="color:var(--blue)">No. External black-box service. Perfect SLA assumed; treated as an edge case.</strong></li>
+        <li>Full trip lifecycle in scope? <strong style="color:var(--blue)">Yes: request, match, driver acceptance, trip, driver ends, fare. Reviews out of scope.</strong></li>
+        <li>Payment internals in scope? <strong style="color:var(--blue)">No. Card charge and driver payout are external. Trigger points are in scope.</strong></li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>Problem Statement + Scope</h3>
+      <div class="scope-box">
+        <div><span class="scope-key">Problem:</span> A marketplace that matches passengers with drivers,<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tracks trips in real time, and processes 15M trips/day globally.</div>
+        <br>
+        <div><span class="scope-in">&#10003; In scope:</span><br>
+          &nbsp;&nbsp;driver location updates (GPS ping every 4s)<br>
+          &nbsp;&nbsp;passenger-driver geo-spatial matching<br>
+          &nbsp;&nbsp;full trip lifecycle (request &rarr; match &rarr; in-progress &rarr; paid)<br>
+          &nbsp;&nbsp;real-time location streaming to passenger during trip<br>
+          &nbsp;&nbsp;fare calculation (server-side, triggered on trip end)
+        </div>
+        <br>
+        <div><span class="scope-out">&#10007; Out of scope:</span><br>
+          &nbsp;&nbsp;Routing and path-finding (external service)<br>
+          &nbsp;&nbsp;Payment internals (charge, payout, fraud)<br>
+          &nbsp;&nbsp;WebSocket gateway internals (connection registry, fan-out)<br>
+          &nbsp;&nbsp;Reviews, ratings, driver onboarding<br>
+          &nbsp;&nbsp;Surge pricing algorithm
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout staff">
+    <strong>Staff signal:</strong> Ask explicitly what degrades gracefully and what does not before drawing a single box. "Surge pricing accuracy degrading under load is fine; active matching must not" forces the interviewer to reveal the system's real invariants, which drives every subsequent design decision.
+  </div>
+</section>
+
+<!-- PHASE 2: ESTIMATE -->
+<section id="est">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 2: Estimate</h2>
+    <span class="time-badge">5&ndash;10 min</span>
+  </div>
+
+  <div class="metrics-row">
+    <div class="metric-card">
+      <div class="val">174/s</div>
+      <div class="lbl">Avg Trip Rate</div>
+      <div class="sub">15M/day &divide; 86,400</div>
+    </div>
+    <div class="metric-card">
+      <div class="val">~1,700/s</div>
+      <div class="lbl">Peak Trip Rate</div>
+      <div class="sub">10&times; average</div>
+    </div>
+    <div class="metric-card">
+      <div class="val">250K/s</div>
+      <div class="lbl">Avg Location Writes</div>
+      <div class="sub">1M active drivers &divide; 4s</div>
+    </div>
+    <div class="metric-card">
+      <div class="val">7.5M/s</div>
+      <div class="lbl">Peak Physical Writes</div>
+      <div class="sub">2.5M/s peak &times; 3 replicas</div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h3>Estimation Table</h3>
+    <table>
+      <tr>
+        <th>Layer</th>
+        <th>Scale</th>
+        <th>Technology</th>
+        <th>Shards / Partitions</th>
+        <th>Replicas</th>
+      </tr>
+      <tr>
+        <td colspan="5" style="background:#1c2128;color:var(--orange);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data in Transit</td>
+      </tr>
+      <tr>
+        <td>Location ping stream</td>
+        <td style="color:var(--blue)">250K/sec avg &middot; 2.5M/sec peak</td>
+        <td><code>Redis geo-index writes</code></td>
+        <td>city-level shards (explicit sharding key)</td>
+        <td>3</td>
+      </tr>
+      <tr>
+        <td colspan="5" style="background:#1c2128;color:var(--green);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest</td>
+      </tr>
+      <tr>
+        <td>Driver geo-index</td>
+        <td style="color:var(--red)">250K writes/sec avg (7.5M physical/sec at peak)</td>
+        <td><code>Redis</code> (geo-sorted sets)</td>
+        <td>city-level shards (explicit)</td>
+        <td>3</td>
+      </tr>
+      <tr>
+        <td>Location history</td>
+        <td style="color:var(--red)">7.5M physical writes/sec</td>
+        <td><code>Cassandra</code></td>
+        <td>city-level shards (explicit)</td>
+        <td>3</td>
+      </tr>
+      <tr>
+        <td>Trip state</td>
+        <td style="color:var(--orange)">~10,000 writes/sec</td>
+        <td><code>Postgres</code></td>
+        <td>city-level shards (explicit)</td>
+        <td>2</td>
+      </tr>
+    </table>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h3>Active Driver Derivation</h3>
+      <table>
+        <tr><th>Item</th><th>Value</th><th>Derivation</th></tr>
+        <tr><td>Total active drivers/day</td><td style="color:var(--orange)">3M</td><td>given</td></tr>
+        <tr><td>Avg shift length</td><td style="color:var(--orange)">8h</td><td>assumption</td></tr>
+        <tr><td>Active at any moment</td><td style="color:var(--red)">1M</td><td>3M &times; (8/24)</td></tr>
+        <tr><td>Location pings/sec (avg)</td><td style="color:var(--red)">250K</td><td>1M &divide; 4s</td></tr>
+        <tr><td>Location pings/sec (peak 10&times;)</td><td style="color:var(--red)">2.5M</td><td>250K &times; 10</td></tr>
+        <tr><td>Physical writes/sec (3&times; replication)</td><td style="color:var(--red);font-weight:700">7.5M</td><td>2.5M &times; 3</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>Architectural Consequences</h3>
+      <ul class="bullets">
+        <li><strong>7.5M physical writes/sec</strong> requires a write-optimized, horizontally sharded store. No SQL primary survives this without sharding.</li>
+        <li><strong>250K geo-index updates/sec</strong> (avg) means Redis must ingest location writes on the hot path; reads for matching must be sub-millisecond.</li>
+        <li><strong>Sizing class: fleet scale.</strong> Everything is distributed from day one. No "start with a single DB and scale later."</li>
+        <li><strong>Trip writes are lightweight:</strong> 174/sec avg, 1,700/sec peak with ~6 state transitions each = under 10,000 writes/sec. Postgres can handle this with ACID guarantees intact.</li>
+        <li><strong>City-level data locality</strong> is the key sharding primitive: a trip never crosses city boundaries, so city partitioning isolates blast radius and keeps geo queries local.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Sizing Class</h3>
+    <table>
+      <tr><th>Result</th><th>Class</th><th>Implication</th></tr>
+      <tr>
+        <td style="color:var(--muted)">&lt; 1k QPS, &lt; 1 TB</td>
+        <td style="color:var(--green);font-weight:700">Single machine</td>
+        <td>One Postgres, one app server. Do not over-engineer.</td>
+      </tr>
+      <tr>
+        <td style="color:var(--muted)">1k&ndash;100k QPS, 1&ndash;100 TB</td>
+        <td style="color:var(--orange);font-weight:700">Small cluster</td>
+        <td>Horizontal app tier, one primary DB + read replicas, basic caching.</td>
+      </tr>
+      <tr>
+        <td style="color:var(--muted)">100k&ndash;1M QPS, 100 TB&ndash;1 PB</td>
+        <td style="color:var(--red);font-weight:700">Distributed system</td>
+        <td>Sharding, Kafka, purpose-built storage.</td>
+      </tr>
+      <tr>
+        <td style="color:var(--muted);font-weight:700">&gt; 1M QPS, &gt; 1 PB</td>
+        <td style="color:var(--purple);font-weight:700">Fleet scale &#x2190; we are here</td>
+        <td>Everything distributed, geo-partitioned, custom storage tiers, multi-region.</td>
+      </tr>
+    </table>
+  </div>
+
+  <div class="callout info">
+    <strong>Two-number method:</strong> Anchor on "1M active drivers, ping every 4s" and "15M trips/day." Everything flows from those: 250K writes/sec, 7.5M physical writes at peak, city-level sharding as the mandatory primitive. Estimation that doesn't force an architecture decision is just arithmetic.
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h3>Infrastructure Reference: Capacity &amp; Throughput per Node</h3>
+    <table>
+      <tr>
+        <th>System</th>
+        <th>Node Storage</th>
+        <th>RAM per Node</th>
+        <th>Write Throughput</th>
+        <th>Read Throughput</th>
+        <th>Key Constraint</th>
+      </tr>
+      <tr>
+        <td><strong>Postgres</strong></td>
+        <td>1&ndash;4 TB SSD</td>
+        <td>64&ndash;256 GB</td>
+        <td>1k&ndash;10k writes/sec (ACID + fsync)</td>
+        <td>10k&ndash;100k QPS (indexed)</td>
+        <td>Single writer; read scale via replicas; ~500 connections (use PgBouncer)</td>
+      </tr>
+      <tr>
+        <td><strong>Redis</strong></td>
+        <td>RAM only</td>
+        <td>32&ndash;128 GB usable</td>
+        <td>100k&ndash;500k ops/sec</td>
+        <td>500k&ndash;1M ops/sec</td>
+        <td>RAM is the hard ceiling; single-threaded command loop; Redis Cluster for horizontal scale</td>
+      </tr>
+      <tr>
+        <td><strong>Kafka</strong></td>
+        <td>1&ndash;8 TB disk</td>
+        <td>32&ndash;64 GB (page cache)</td>
+        <td>100&ndash;500 MB/s per broker</td>
+        <td>100&ndash;500 MB/s per broker</td>
+        <td>Partitions are the parallelism unit; max ~4k partitions/broker; throughput scales linearly with brokers</td>
+      </tr>
+      <tr>
+        <td><strong>Cassandra</strong></td>
+        <td>1&ndash;4 TB SSD</td>
+        <td>32&ndash;64 GB</td>
+        <td>10k&ndash;100k writes/sec</td>
+        <td>5k&ndash;50k reads/sec</td>
+        <td>Optimized for writes (LSM); reads expensive if not partition-key-aligned; RF=3 typical</td>
+      </tr>
+      <tr>
+        <td><strong>TSDB</strong></td>
+        <td>1&ndash;8 TB SSD</td>
+        <td>32&ndash;128 GB</td>
+        <td>1M&ndash;10M samples/sec</td>
+        <td>100&ndash;1k queries/sec</td>
+        <td>Cardinality is the real limit; ~1 KB RAM per active series; Gorilla ~16 bytes/point</td>
+      </tr>
+    </table>
+  </div>
+</section>
+
+<!-- DATA MODELS -->
+<section id="models">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Data Models &amp; Schemas</h2>
+  </div>
+
+  <div class="grid-2">
+    <div>
+      <div class="card">
+        <h3>Postgres: users (global)</h3>
+        <table>
+          <tr><th>Column</th><th>Type</th><th>Constraint / Notes</th></tr>
+          <tr><td><code>user_id</code></td><td>UUID</td><td>PRIMARY KEY</td></tr>
+          <tr><td><code>email</code></td><td>TEXT</td><td>UNIQUE NOT NULL</td></tr>
+          <tr><td><code>phone</code></td><td>TEXT</td><td>UNIQUE NOT NULL</td></tr>
+          <tr><td><code>role</code></td><td>ENUM</td><td>'rider' | 'driver'</td></tr>
+          <tr><td><code>created_at</code></td><td>TIMESTAMPTZ</td><td></td></tr>
+        </table>
+        <div class="schema-note">Global primary. Read replicas in high-traffic cities (NYC, London, etc.). Account writes are low-frequency; ACID on signup and auth is non-negotiable.</div>
+      </div>
+
+      <div class="card">
+        <h3>Postgres: trips (storage-agnostic interface)</h3>
+        <table>
+          <tr><th>Column</th><th>Type</th><th>Constraint / Notes</th></tr>
+          <tr><td><code>trip_id</code></td><td>UUID</td><td>PRIMARY KEY</td></tr>
+          <tr><td><code>rider_id</code></td><td>UUID</td><td>FK &rarr; users</td></tr>
+          <tr><td><code>driver_id</code></td><td>UUID</td><td>FK &rarr; users; NULL until matched</td></tr>
+          <tr><td><code>status</code></td><td>ENUM</td><td>requested | matched | in_progress | completing | pre_matched | en_route_to_pickup | completed | paid</td></tr>
+          <tr><td><code>pickup_lat</code></td><td>FLOAT</td><td></td></tr>
+          <tr><td><code>pickup_lng</code></td><td>FLOAT</td><td></td></tr>
+          <tr><td><code>dest_lat</code></td><td>FLOAT</td><td></td></tr>
+          <tr><td><code>dest_lng</code></td><td>FLOAT</td><td></td></tr>
+          <tr><td><code>fare_cents</code></td><td>INT</td><td>NULL until trip ends; always server-calculated</td></tr>
+          <tr><td><code>city_id</code></td><td>TEXT</td><td>shard key for geo-distribution</td></tr>
+          <tr><td><code>requested_at</code></td><td>TIMESTAMPTZ</td><td></td></tr>
+          <tr><td><code>started_at</code></td><td>TIMESTAMPTZ</td><td></td></tr>
+          <tr><td><code>ended_at</code></td><td>TIMESTAMPTZ</td><td></td></tr>
+        </table>
+        <div class="schema-note">ACID state transitions prevent double-matching. <code>city_id</code> is the shard key if Postgres is later replaced with a horizontally sharded store. The storage-agnostic interface means callers never issue raw SQL; swap Postgres for Cassandra by swapping the adapter, not the callers.</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h3>Cassandra: driver_locations <span style="font-weight:400;color:var(--muted);font-size:13px">(table)</span></h3>
+        <table>
+          <tr><th>Column</th><th>Type</th><th>Key / Notes</th></tr>
+          <tr><td><code>driver_id</code></td><td>UUID</td><td>PARTITION KEY</td></tr>
+          <tr><td><code>row_type</code></td><td>TEXT</td><td>CLUSTERING KEY: 'latest' or timestamp bucket</td></tr>
+          <tr><td><code>lat</code></td><td>FLOAT</td><td></td></tr>
+          <tr><td><code>lng</code></td><td>FLOAT</td><td></td></tr>
+          <tr><td><code>geohash</code></td><td>TEXT</td><td>precision-6 cell; used to populate Redis</td></tr>
+          <tr><td><code>status</code></td><td>ENUM</td><td>'available' | 'on_trip' | 'offline'</td></tr>
+          <tr><td><code>updated_at</code></td><td>TIMESTAMP</td><td></td></tr>
+        </table>
+        <div class="schema-note">Two row shapes per driver: <code>row_type='latest'</code> holds current position (upserted on every ping) and <code>row_type=&lt;bucket&gt;</code> holds time-series history. The 'latest' row is the fallback when Redis geo-index is unavailable; it avoids scanning history to reconstruct current position.</div>
+      </div>
+
+      <div class="card">
+        <h3>Redis: geo-index (city-partitioned)</h3>
+        <table>
+          <tr><th>Key pattern</th><th>Command</th><th>Purpose</th></tr>
+          <tr><td><code>geo:{city}:available</code></td><td>GEOADD</td><td>available drivers by city; updated on every location ping</td></tr>
+          <tr><td><code>geo:{city}:on_trip</code></td><td>GEOADD</td><td>in-progress drivers; used for "ending soon" pool</td></tr>
+          <tr><td><code>driver:lock:{driver_id}</code></td><td>SET NX EX 60</td><td>atomic driver reservation; prevents double-match</td></tr>
+          <tr><td><code>trip:candidates:{trip_id}</code></td><td>SET EX 60</td><td>ranked candidate list cached for 60s fallback on driver cancel</td></tr>
+        </table>
+        <div class="schema-note">Key lifecycle: when a driver goes offline or completes a trip, the Trip Consumer explicitly removes them from the relevant geo set via ZREM. Do not rely on TTL alone; stale positions in the geo-index silently pollute match candidates.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout warn">
+    <strong>State machine caveat:</strong> The <code>pre_matched</code> state is only reached by "ending soon" drivers (hard reservation before their current trip ends). The transition <code>in_progress &rarr; completing &rarr; pre_matched &rarr; en_route_to_pickup</code> is automatic. Manual driver cancellation at any <code>pre_matched</code> state triggers re-matching from the cached candidate list.
+  </div>
+</section>
+
+<!-- ARCHITECTURE -->
+<section id="sketch">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 3: Architecture</h2>
+    <span class="time-badge">10&ndash;25 min</span>
+  </div>
+
+  <div class="diagram-wrap">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 790" style="width:100%;min-width:960px;font-family:system-ui,-apple-system,sans-serif;">
+      <rect width="1500" height="790" fill="#0d1117"/>
+
+      <!-- Panel labels -->
+      <text x="16" y="22" font-size="13" font-weight="700" fill="#d29922" letter-spacing="1.5">INBOUND PATH</text>
+      <line x1="0" y1="28" x2="736" y2="28" stroke="#2a2200" stroke-width="1"/>
+      <text x="756" y="22" font-size="13" font-weight="700" fill="#58a6ff" letter-spacing="1.5">MATCHING + STREAMING PATH</text>
+      <line x1="744" y1="28" x2="1500" y2="28" stroke="#0c2040" stroke-width="1"/>
+      <line x1="740" y1="0" x2="740" y2="476" stroke="#21262d" stroke-width="1" stroke-dasharray="4,4"/>
+
+      <!-- ═══ LEFT PANEL: INBOUND PATH ═══ -->
+
+      <!-- Driver App -->
+      <rect x="200" y="44" width="170" height="46" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1"/>
+      <text x="285" y="62" text-anchor="middle" font-size="15" font-weight="700" fill="#e6edf3">Driver App</text>
+      <text x="285" y="78" text-anchor="middle" font-size="12" fill="#8b949e">iOS &middot; Android</text>
+
+      <!-- Driver App -> LB -->
+      <line x1="285" y1="90" x2="285" y2="118" stroke="#d29922" stroke-width="1.5" marker-end="url(#aO)"/>
+      <text x="298" y="108" font-size="11" fill="#d29922">WebSocket</text>
+
+      <!-- LB left -->
+      <rect x="213" y="118" width="144" height="42" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1"/>
+      <text x="285" y="136" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">Load Balancer</text>
+      <text x="285" y="152" text-anchor="middle" font-size="12" fill="#8b949e">TLS termination</text>
+
+      <!-- LB -> WS GW (left branch) -->
+      <line x1="252" y1="160" x2="178" y2="182" stroke="#d29922" stroke-width="1.5" marker-end="url(#aO)"/>
+
+      <!-- LB -> API GW (right branch, left panel) -->
+      <line x1="318" y1="160" x2="440" y2="182" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+
+      <!-- WebSocket Gateway -->
+      <rect x="65" y="182" width="226" height="46" rx="6" fill="#1c2128" stroke="#d29922" stroke-width="1.5"/>
+      <text x="178" y="200" text-anchor="middle" font-size="13" font-weight="700" fill="#d29922">WebSocket Gateway</text>
+      <text x="178" y="216" text-anchor="middle" font-size="12" fill="#8b949e">persistent conns &middot; fan-out</text>
+
+      <!-- API GW left panel -->
+      <rect x="350" y="182" width="180" height="46" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1"/>
+      <text x="440" y="200" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">API Gateway</text>
+      <text x="440" y="216" text-anchor="middle" font-size="12" fill="#8b949e">JWT &middot; rate limiting</text>
+
+      <!-- WS GW -> Location Service -->
+      <line x1="178" y1="228" x2="178" y2="254" stroke="#d29922" stroke-width="1.5" marker-end="url(#aO)"/>
+      <text x="190" y="245" font-size="11" fill="#d29922">ping</text>
+
+      <!-- API GW -> Trip Service -->
+      <line x1="440" y1="228" x2="440" y2="254" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+      <text x="452" y="245" font-size="11" fill="#8b949e">REST</text>
+
+      <!-- Location Service -->
+      <rect x="70" y="254" width="216" height="46" rx="6" fill="#1c2128" stroke="#d29922" stroke-width="1.5"/>
+      <text x="178" y="272" text-anchor="middle" font-size="13" font-weight="700" fill="#d29922">Location Service</text>
+      <text x="178" y="288" text-anchor="middle" font-size="12" fill="#8b949e">processes driver pings</text>
+
+      <!-- Trip Service -->
+      <rect x="350" y="254" width="180" height="46" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1"/>
+      <text x="440" y="272" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">Trip Service</text>
+      <text x="440" y="288" text-anchor="middle" font-size="12" fill="#8b949e">lifecycle state machine</text>
+
+      <!-- Location Service -> Kafka -->
+      <line x1="178" y1="300" x2="222" y2="332" stroke="#d29922" stroke-width="1.5" marker-end="url(#aO)"/>
+
+      <!-- Trip Service -> Kafka -->
+      <line x1="440" y1="300" x2="390" y2="332" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+
+      <!-- Kafka left panel -->
+      <rect x="18" y="332" width="622" height="56" rx="6" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5"/>
+      <text x="329" y="354" text-anchor="middle" font-size="13" font-weight="700" fill="#bc8cff">Kafka</text>
+      <text x="329" y="372" text-anchor="middle" font-size="12" fill="#8b949e">location-updates &middot; trip-events &middot; notifications</text>
+
+      <!-- Kafka -> consumers -->
+      <line x1="115" y1="388" x2="115" y2="412" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+      <line x1="329" y1="388" x2="329" y2="412" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+      <line x1="545" y1="388" x2="545" y2="412" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+
+      <!-- Location Consumer -->
+      <rect x="20" y="412" width="190" height="46" rx="6" fill="#1c2128" stroke="#3fb950" stroke-width="1.5"/>
+      <text x="115" y="430" text-anchor="middle" font-size="13" font-weight="700" fill="#3fb950">Location Consumer</text>
+      <text x="115" y="446" text-anchor="middle" font-size="12" fill="#8b949e">Redis geo + Cassandra writer</text>
+
+      <!-- Trip Consumer -->
+      <rect x="234" y="412" width="190" height="46" rx="6" fill="#1c2128" stroke="#3fb950" stroke-width="1.5"/>
+      <text x="329" y="430" text-anchor="middle" font-size="13" font-weight="700" fill="#3fb950">Trip Consumer</text>
+      <text x="329" y="446" text-anchor="middle" font-size="12" fill="#8b949e">state machine processor</text>
+
+      <!-- Payment Consumer -->
+      <rect x="450" y="412" width="190" height="46" rx="6" fill="#1c2128" stroke="#3fb950" stroke-width="1.5"/>
+      <text x="545" y="430" text-anchor="middle" font-size="13" font-weight="700" fill="#3fb950">Payment Consumer</text>
+      <text x="545" y="446" text-anchor="middle" font-size="12" fill="#8b949e">external pmt trigger</text>
+
+      <!-- Location Consumer annotation: streams to WS GW -->
+      <line x1="115" y1="458" x2="115" y2="472" stroke="#bc8cff" stroke-width="1.2" stroke-dasharray="3,2" marker-end="url(#aP)"/>
+      <text x="123" y="469" font-size="11" fill="#bc8cff">pub/sub</text>
+      <text x="123" y="480" font-size="11" fill="#bc8cff">to WS GW</text>
+
+      <!-- ═══ RIGHT PANEL: MATCHING + STREAMING ═══ -->
+      <g transform="translate(200,0)">
+
+      <!-- Rider App -->
+      <rect x="670" y="44" width="170" height="46" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1"/>
+      <text x="755" y="62" text-anchor="middle" font-size="15" font-weight="700" fill="#e6edf3">Rider App</text>
+      <text x="755" y="78" text-anchor="middle" font-size="12" fill="#8b949e">requests ride</text>
+
+      <!-- Rider App -> LB -->
+      <line x1="755" y1="90" x2="755" y2="118" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#aB)"/>
+      <text x="768" y="108" font-size="11" fill="#58a6ff">HTTPS</text>
+
+      <!-- LB right -->
+      <rect x="663" y="118" width="184" height="42" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1"/>
+      <text x="755" y="136" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">Load Balancer</text>
+      <text x="755" y="152" text-anchor="middle" font-size="12" fill="#8b949e">TLS termination</text>
+
+      <!-- LB -> API GW -->
+      <line x1="755" y1="160" x2="755" y2="182" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#aB)"/>
+
+      <!-- API GW right -->
+      <rect x="658" y="182" width="194" height="46" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1"/>
+      <text x="755" y="200" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">API Gateway</text>
+      <text x="755" y="216" text-anchor="middle" font-size="12" fill="#8b949e">JWT &middot; rate limiting</text>
+
+      <!-- API GW -> Matching Service -->
+      <line x1="755" y1="228" x2="755" y2="254" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#aB)"/>
+
+      <!-- Matching Service -->
+      <rect x="640" y="254" width="230" height="46" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5"/>
+      <text x="755" y="272" text-anchor="middle" font-size="13" font-weight="700" fill="#58a6ff">Matching Service</text>
+      <text x="755" y="288" text-anchor="middle" font-size="12" fill="#8b949e">geo query &middot; rank &middot; lock driver</text>
+
+      <!-- Matching -> Redis geo (sync, left branch) -->
+      <line x1="695" y1="300" x2="622" y2="340" stroke="#f85149" stroke-width="2" marker-end="url(#aR)"/>
+      <text x="607" y="320" font-size="11" fill="#f85149">sync</text>
+      <text x="600" y="333" font-size="11" fill="#f85149">GEOSEARCH</text>
+
+      <!-- Redis geo-index -->
+      <rect x="520" y="340" width="204" height="46" rx="6" fill="#1c2128" stroke="#f85149" stroke-width="1.5"/>
+      <text x="622" y="358" text-anchor="middle" font-size="13" font-weight="700" fill="#f85149">Redis geo-index</text>
+      <text x="622" y="374" text-anchor="middle" font-size="12" fill="#8b949e">GEOSEARCH &middot; 9 cells &middot; &lt;1ms</text>
+
+      <!-- Matching -> Routing ext (right branch, dashed) -->
+      <line x1="815" y1="300" x2="890" y2="340" stroke="#30363d" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#aG)"/>
+      <text x="836" y="322" font-size="11" fill="#8b949e">ETA query</text>
+
+      <!-- Routing Service external -->
+      <rect x="852" y="340" width="183" height="46" rx="6" fill="#0d1117" stroke="#556068" stroke-width="1" stroke-dasharray="4,3"/>
+      <text x="943" y="358" text-anchor="middle" font-size="13" font-weight="700" fill="#8b949e">Routing Service</text>
+      <text x="943" y="374" text-anchor="middle" font-size="12" fill="#556068">external &middot; perfect SLA assumed</text>
+
+      <!-- Matching -> annotation (async Kafka fan-out, down center) -->
+      <line x1="755" y1="300" x2="755" y2="342" stroke="#bc8cff" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#aP)"/>
+
+      <!-- Match result annotation -->
+      <rect x="634" y="344" width="242" height="40" rx="4" fill="#0d1117" stroke="#bc8cff" stroke-width="1" stroke-dasharray="3,2"/>
+      <text x="755" y="359" text-anchor="middle" font-size="11" font-weight="700" fill="#bc8cff">Match committed: driver locked via SET NX</text>
+      <text x="755" y="375" text-anchor="middle" font-size="11" fill="#9070cc">&rarr; Kafka trip-events: notify driver, create trip</text>
+
+      <!-- WebSocket Gateway (streaming) -->
+      <rect x="648" y="398" width="214" height="46" rx="6" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5"/>
+      <text x="755" y="416" text-anchor="middle" font-size="13" font-weight="700" fill="#bc8cff">WebSocket Gateway</text>
+      <text x="755" y="432" text-anchor="middle" font-size="12" fill="#8b949e">location fan-out &middot; trip notifications</text>
+
+      <!-- WS GW -> Rider App curved arrow (location stream) -->
+      <path d="M 755 398 Q 755 374 730 366 Q 610 344 610 264 Q 610 196 638 178 Q 658 168 678 152 Q 706 134 750 118" stroke="#bc8cff" stroke-width="1.5" fill="none" stroke-dasharray="5,3" marker-end="url(#aP)"/>
+      <text x="593" y="268" font-size="12" fill="#bc8cff">location</text>
+      <text x="590" y="284" font-size="12" fill="#bc8cff">stream</text>
+
+      </g><!-- end right panel translate -->
+
+      <!-- ═══ SHARED INFRA FOOTER ═══ -->
+      <rect x="20" y="496" width="1460" height="278" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+      <text x="750" y="516" text-anchor="middle" font-size="13" font-weight="700" fill="#8b949e" letter-spacing="1">SHARED INFRASTRUCTURE</text>
+
+      <!-- Col 1: Redis geo-index -->
+      <text x="162" y="538" text-anchor="middle" font-size="15" font-weight="700" fill="#f85149">Redis</text>
+      <text x="162" y="556" text-anchor="middle" font-size="12" fill="#6b7880">geo-index: available + on_trip sets</text>
+      <text x="162" y="573" text-anchor="middle" font-size="12" fill="#6b7880">driver lock keys (SET NX EX 60)</text>
+      <text x="162" y="590" text-anchor="middle" font-size="12" fill="#6b7880">candidate cache (EX 60)</text>
+      <text x="162" y="607" text-anchor="middle" font-size="12" fill="#6b7880">city-partitioned geo sets</text>
+
+      <!-- Col 2: Cassandra -->
+      <text x="446" y="538" text-anchor="middle" font-size="15" font-weight="700" fill="#58a6ff">Cassandra</text>
+      <text x="446" y="556" text-anchor="middle" font-size="12" fill="#6b7880">driver_locations table</text>
+      <text x="446" y="573" text-anchor="middle" font-size="12" fill="#6b7880">'latest' row per driver (fallback)</text>
+      <text x="446" y="590" text-anchor="middle" font-size="12" fill="#6b7880">time-series location history</text>
+      <text x="446" y="607" text-anchor="middle" font-size="12" fill="#6b7880">partition by driver_id</text>
+
+      <!-- Col 3: Postgres -->
+      <text x="730" y="538" text-anchor="middle" font-size="15" font-weight="700" fill="#3fb950">Postgres</text>
+      <text x="730" y="556" text-anchor="middle" font-size="12" fill="#6b7880">users (global primary)</text>
+      <text x="730" y="573" text-anchor="middle" font-size="12" fill="#6b7880">trips (ACID state machine)</text>
+      <text x="730" y="590" text-anchor="middle" font-size="12" fill="#6b7880">city_id shard key for trips</text>
+      <text x="730" y="607" text-anchor="middle" font-size="12" fill="#6b7880">read replicas in busy cities</text>
+
+      <!-- Col 4: Kafka -->
+      <text x="1014" y="538" text-anchor="middle" font-size="15" font-weight="700" fill="#bc8cff">Kafka</text>
+      <text x="1014" y="556" text-anchor="middle" font-size="12" fill="#6b7880">location-updates topic</text>
+      <text x="1014" y="573" text-anchor="middle" font-size="12" fill="#6b7880">trip-events topic</text>
+      <text x="1014" y="590" text-anchor="middle" font-size="12" fill="#6b7880">notifications topic</text>
+      <text x="1014" y="607" text-anchor="middle" font-size="12" fill="#6b7880">burst absorption &middot; WAL &middot; replay</text>
+
+      <!-- Col 5: WebSocket GW -->
+      <text x="1298" y="538" text-anchor="middle" font-size="15" font-weight="700" fill="#d29922">WebSocket Gateway</text>
+      <text x="1298" y="556" text-anchor="middle" font-size="12" fill="#6b7880">dedicated (not HTTP API GW)</text>
+      <text x="1298" y="573" text-anchor="middle" font-size="12" fill="#6b7880">connection registry</text>
+      <text x="1298" y="590" text-anchor="middle" font-size="12" fill="#6b7880">millions concurrent conns</text>
+      <text x="1298" y="607" text-anchor="middle" font-size="12" fill="#6b7880">heartbeat &middot; sticky routing</text>
+
+      <!-- separator -->
+      <line x1="30" y1="624" x2="1470" y2="624" stroke="#21262d" stroke-width="0.5"/>
+
+      <!-- "if down" labels -->
+      <text x="162" y="638" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+      <text x="446" y="638" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+      <text x="730" y="638" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+      <text x="1014" y="638" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+      <text x="1298" y="638" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+
+      <!-- mitigation lines -->
+      <text x="162" y="655" text-anchor="middle" font-size="12" fill="#c9a44a">fallback: Cassandra 'latest' row</text>
+      <text x="162" y="672" text-anchor="middle" font-size="12" fill="#c9a44a">matching degrades; alert oncall</text>
+      <text x="162" y="689" text-anchor="middle" font-size="12" fill="#c9a44a">eviction = silent degradation risk</text>
+
+      <text x="446" y="655" text-anchor="middle" font-size="12" fill="#c9a44a">Redis still warm; matching OK</text>
+      <text x="446" y="672" text-anchor="middle" font-size="12" fill="#c9a44a">location history unavailable</text>
+      <text x="446" y="689" text-anchor="middle" font-size="12" fill="#c9a44a">Redis re-warm on Cassandra recovery</text>
+
+      <text x="730" y="655" text-anchor="middle" font-size="12" fill="#c9a44a">auth blocked; trip creation blocked</text>
+      <text x="730" y="672" text-anchor="middle" font-size="12" fill="#c9a44a">read replicas absorb profile reads</text>
+      <text x="730" y="689" text-anchor="middle" font-size="12" fill="#c9a44a">in-progress trips continue (state in Redis)</text>
+
+      <text x="1014" y="655" text-anchor="middle" font-size="12" fill="#c9a44a">matching fails fast (503 to rider)</text>
+      <text x="1014" y="672" text-anchor="middle" font-size="12" fill="#c9a44a">location updates queue in app (jitter flush)</text>
+      <text x="1014" y="689" text-anchor="middle" font-size="12" fill="#c9a44a">in-progress trips continue; degraded UI</text>
+
+      <text x="1298" y="655" text-anchor="middle" font-size="12" fill="#c9a44a">real-time stream interrupted</text>
+      <text x="1298" y="672" text-anchor="middle" font-size="12" fill="#c9a44a">app shows cached position + banner</text>
+      <text x="1298" y="689" text-anchor="middle" font-size="12" fill="#c9a44a">reconnect on recovery; WS GW is stateless</text>
+
+      <defs>
+        <marker id="aG"   markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#30363d"/></marker>
+        <marker id="aB"   markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#58a6ff"/></marker>
+        <marker id="aO"   markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#d29922"/></marker>
+        <marker id="aR"   markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#f85149"/></marker>
+        <marker id="aGr"  markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#3fb950"/></marker>
+        <marker id="aP"   markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#bc8cff"/></marker>
+      </defs>
+    </svg>
+  </div>
+
+  <div class="callout info">
+    <strong>Two-path matching design:</strong> The Matching Service has a synchronous path and an asynchronous path. The synchronous path does the geo query against Redis, ranks candidates, and locks the winning driver using <code>SET NX EX 60</code> (atomic, no two riders can claim the same driver). This path must complete within the 500ms p99 budget and never goes through Kafka. Once the match is committed, the async path publishes to the <code>trip-events</code> Kafka topic; downstream consumers handle driver notification, trip record creation, and payment setup. Putting the match decision behind Kafka would add async latency to a path where the rider is actively waiting.
+  </div>
+</section>
+
+<!-- TECHNOLOGY CHOICES -->
+<section id="tech">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Technology Choices</h2>
+  </div>
+
+  <div class="card">
+    <h3>All Components Justified</h3>
+    <div>
+      <div class="tech-row">
+        <div class="tech-name">Postgres (trips + accounts)</div>
+        <div>
+          <div class="tech-use">Accounts: relational, low write volume, ACID on signup and auth. Trips: ACID state transitions prevent double-matching; 174/sec avg write rate is well within Postgres capacity. Global primary with read replicas in high-traffic cities for account reads.</div>
+          <div class="tech-tradeoff">Tradeoff: single write primary is a bottleneck at extreme scale. Mitigated by city_id shard key and a storage-agnostic interface that allows replacing Postgres with a sharded store without changing callers. Do not leak <code>SELECT FOR UPDATE</code> through the abstraction.</div>
+        </div>
+      </div>
+      <div class="tech-row">
+        <div class="tech-name">Cassandra (location)</div>
+        <div>
+          <div class="tech-use">Driver location history + latest-position row. Write-optimized, linearly scalable, no joins needed. At 250K writes/sec avg (2.5M at peak), Cassandra's LSM-tree storage and tunable consistency handle the write volume. Partition by driver_id; time-bucket clustering key for history.</div>
+          <div class="tech-tradeoff">Tradeoff: eventual consistency means the 'latest' row fallback may lag by one ping cycle (4s). Acceptable: Redis is the hot path for matching; Cassandra is the fallback and the durable store.</div>
+        </div>
+      </div>
+      <div class="tech-row">
+        <div class="tech-name">Redis (geo-index)</div>
+        <div>
+          <div class="tech-use">Hot geo-index for matching. GEOADD on every location ping, GEOSEARCH for radius queries. Driver lock keys (SET NX EX 60) provide atomic double-match prevention. Candidate cache (EX 60) enables instant re-match on driver cancel. City-partitioned: <code>geo:{city}:available</code> and <code>geo:{city}:on_trip</code>.</div>
+          <div class="tech-tradeoff">Tradeoff: Redis is memory-bound. Watch eviction rate, not just binary health: a driver evicted from the geo-index disappears silently from match candidates. Alert on eviction rate before the node runs out of memory. Fallback: Cassandra 'latest' row on node failure.</div>
+        </div>
+      </div>
+      <div class="tech-row">
+        <div class="tech-name">Kafka</div>
+        <div>
+          <div class="tech-use">Burst absorption at 250K&ndash;2.5M location writes/sec. Async decoupling of Location Service from downstream consumers (Redis updater, Cassandra writer). WAL semantics enable replay for bug recovery. Fan-out to multiple consumers (Location Consumer, Trip Consumer, Payment Consumer) from a single produce.</div>
+          <div class="tech-tradeoff">Tradeoff: adds async latency. Acceptable because location writes to Cassandra and Redis do not need to be synchronous with the driver ping. Match decisions bypass Kafka entirely (synchronous Redis path).</div>
+        </div>
+      </div>
+      <div class="tech-row">
+        <div class="tech-name">WebSocket Gateway (dedicated)</div>
+        <div>
+          <div class="tech-use">Dedicated layer separate from the stateless HTTP API Gateway. Handles millions of concurrent persistent connections, heartbeats, and location fan-out. Subscriber model: each active trip has a trip_id pub/sub channel; Location Consumer publishes updates, WS GW fan-outs to the subscribed rider connection.</div>
+          <div class="tech-tradeoff">Tradeoff: connection state must live somewhere. The WS GW uses a connection registry (Redis or in-process with sticky LB routing) to map trip_id to the socket node holding the rider connection. This is the hardest scaling problem in the system at millions of concurrent connections.</div>
+        </div>
+      </div>
+      <div class="tech-row">
+        <div class="tech-name">Geohash (spatial index)</div>
+        <div>
+          <div class="tech-use">Encodes lat/lng as a string prefix. Nearby locations share a prefix. Redis GEOADD/GEOSEARCH uses geohash internally. To query a radius: compute the center geohash + 8 neighboring cells, fetch all available drivers in those 9 cells. Partition Cassandra location table by geohash prefix for data locality.</div>
+          <div class="tech-tradeoff">Tradeoff: rectangular cells have non-uniform neighbor distances at cell boundaries (over-fetch at corners). Uber's production system uses H3 (hexagonal grid) for uniform neighbor distances. Geohash is the correct interview answer; H3 is the correct production answer.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PHASE 4: ZOOM -- MATCHING -->
+<section id="zoom">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 4: Zoom &mdash; Matching System</h2>
+    <span class="time-badge">25&ndash;45 min</span>
+  </div>
+
+  <p style="color:var(--muted);margin-bottom:20px">
+    "The hardest problem in this system is matching. I am going to zoom in here because it is where geo-indexing, concurrency, real-time guarantees, and state machine correctness all collide."
+  </p>
+
+  <div class="card" style="margin-bottom:16px">
+    <h3>Trip State Machine</h3>
+    <div class="state-machine">
+      <div class="state-box">requested</div>
+      <div class="state-arrow">&rarr;</div>
+      <div class="state-box active">matched</div>
+      <div class="state-arrow">&rarr;</div>
+      <div class="state-box active">in_progress</div>
+      <div class="state-arrow">&rarr;</div>
+      <div class="state-box">completing</div>
+      <div class="state-arrow">&rarr;</div>
+      <div class="state-box">pre_matched</div>
+      <div class="state-arrow">&rarr;</div>
+      <div class="state-box">en_route_to_pickup</div>
+      <div class="state-arrow">&rarr;</div>
+      <div class="state-box terminal">completed</div>
+      <div class="state-arrow">&rarr;</div>
+      <div class="state-box terminal">paid</div>
+    </div>
+    <p style="font-size:13px;color:var(--muted);margin-top:10px">The <code>pre_matched</code> state applies only to "ending soon" drivers (hard reservation). The transition <code>in_progress &rarr; completing &rarr; pre_matched</code> is automatic on trip end. <code>en_route_to_pickup</code> is entered automatically once the prior trip is paid.</p>
+  </div>
+
+  <div class="grid-2" style="margin-bottom:16px">
+    <div class="card">
+      <h3>Candidate Pool 1: Available Drivers</h3>
+      <ul class="bullets">
+        <li>Query <code>geo:{city}:available</code> Redis set using GEOSEARCH with pickup lat/lng and radius R (e.g. 2km).</li>
+        <li>Redis returns driver_ids within radius, sorted by distance.</li>
+        <li>Filter by availability (status check in Redis or cached driver metadata).</li>
+        <li>Rank by distance, driver rating, ETA from routing service.</li>
+        <li>Lock top candidate with <code>SET NX EX 60 driver:lock:{driver_id}</code>. If SET NX fails, move to next candidate.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Candidate Pool 2: Ending Soon Drivers</h3>
+      <ul class="bullets">
+        <li>Query <code>geo:{city}:on_trip</code> Redis set for drivers whose destination is within radius R of pickup.</li>
+        <li>Filter to drivers with ETA to trip completion &le; 5 minutes (ETA updated by routing service as driver moves).</li>
+        <li>Hard reservation: driver is locked at match time. Passenger sees "driver arriving in ~X min" with routing-derived ETA.</li>
+        <li>ETA for the pre-matched leg is a separate routing call: driver current position &rarr; pickup ("meta trip"). Updated every 4s as the driver's location broadcasts.</li>
+        <li>Auto-transition on trip end; driver can manually cancel as escape hatch.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h3>Geo-Spatial Indexing Deep Dive</h3>
+    <div class="grid-2">
+      <div>
+        <p><strong>Geohash principle:</strong> Encodes lat/lng as a string where a common prefix means geographic proximity. A precision-6 geohash covers ~1.2km &times; 0.6km. To query a 2km radius around a point, compute the center cell and its 8 neighbors (9 cells total), then fetch all driver IDs across those cells.</p>
+        <p style="margin-top:8px"><strong>Redis implementation:</strong> GEOADD stores members as (longitude, latitude, member) tuples in a sorted set using a 52-bit geohash as the score. GEOSEARCH executes the 9-cell query internally. Sub-millisecond even at 1M active drivers because the sorted set scan is O(N+log M) where N is the result count and M is the total members.</p>
+      </div>
+      <div>
+        <p><strong>Cassandra partitioning:</strong> Location table is partitioned by driver_id (not by geohash). The Redis geo-index is the primary lookup mechanism. Cassandra is the fallback and the durable store. When Redis goes down, the Matching Service reads the 'latest' row per driver_id for all drivers in the relevant geohash cells, which requires a secondary index on geohash or a pre-computed "drivers in cell" lookup in Cassandra.</p>
+        <p style="margin-top:8px"><strong>H3 vs geohash:</strong> H3 uses a hexagonal grid. Each hexagon has 6 equidistant neighbors vs 8 neighbors of varying distances for geohash rectangles. In production (Uber's real system), H3 provides more uniform coverage and is the correct answer for city-scale driver density. In an interview, geohash is sufficient and better known.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h3>Double-Match Prevention</h3>
+      <ul class="bullets">
+        <li><strong>Redis SET NX:</strong> <code>SET driver:lock:{driver_id} {trip_id} NX EX 60</code> is atomic. Only the first matcher wins. No distributed lock manager needed.</li>
+        <li>If SET NX fails (driver already locked), the Matching Service moves to the next ranked candidate immediately.</li>
+        <li>Lock TTL is 60 seconds: if the driver never ACKs the trip and the lock expires, they re-enter the available pool automatically.</li>
+        <li>Trip Consumer validates the lock matches the trip_id before writing the trip state to Postgres. This prevents a late-arriving SET NX winner from overwriting a committed match.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Match Fallback Chain</h3>
+      <ul class="bullets">
+        <li><strong>Step 1:</strong> GEOSEARCH Redis geo-index. Fast, hot path. Expected response in under 5ms.</li>
+        <li><strong>Step 2:</strong> If Redis geo-index is unavailable, fall back to Cassandra 'latest' rows for drivers in the relevant geohash cells. Higher latency (~50&ndash;200ms) but correct.</li>
+        <li><strong>Step 3:</strong> If candidate pool is below threshold after step 1 or 2, expand search radius (tiered: 2km &rarr; 5km &rarr; 10km) before returning "no drivers available."</li>
+        <li><strong>Step 4:</strong> Cache the ranked candidate list in Redis for 60 seconds (<code>trip:candidates:{trip_id}</code>). If the matched driver cancels, skip the geo query and try the next cached candidate immediately.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout staff">
+    <strong>Staff signal:</strong> Name the failure mode before the interviewer asks. "One risk is a Redis node going down mid-match, leaving the driver lock key on a node that's unreachable. The lock will expire after 60 seconds, but the trip is in a limbo state. Mitigation: the Trip Consumer monitors trip state age; any trip stuck in 'matched' for over 90 seconds triggers an automatic re-match."
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h3>Scaling: 10x Load Analysis</h3>
+    <table>
+      <tr><th>Component</th><th>Current Load</th><th>At 10x</th><th>Bottleneck?</th><th>Mitigation</th></tr>
+      <tr>
+        <td>Location writes (Kafka ingest)</td>
+        <td>250K events/sec</td>
+        <td>2.5M events/sec</td>
+        <td>Kafka partition count may need tuning; brokers scale horizontally.</td>
+        <td>Add partitions to location-updates topic; scale consumer group.</td>
+      </tr>
+      <tr>
+        <td>Redis geo-index writes</td>
+        <td>250K GEOADD/sec</td>
+        <td>2.5M GEOADD/sec</td>
+        <td>Single Redis node max ~1M ops/sec; cluster required.</td>
+        <td>Redis Cluster, sharded by city_id (already city-partitioned).</td>
+      </tr>
+      <tr>
+        <td>Matching Service</td>
+        <td>174 req/sec</td>
+        <td>1,700 req/sec</td>
+        <td>No bottleneck; stateless, horizontally scalable.</td>
+        <td>Add instances; no state to migrate.</td>
+      </tr>
+      <tr>
+        <td>Postgres trips</td>
+        <td>~1,000 writes/sec</td>
+        <td>~10,000 writes/sec</td>
+        <td>Approaching single-primary Postgres limits (~5&ndash;20k writes/sec depending on row size).</td>
+        <td>Shard by city_id; or migrate to Cassandra trips table via the storage-agnostic interface.</td>
+      </tr>
+    </table>
+  </div>
+</section>
+
+<!-- PHASE 5: HARDEN -->
+<section id="harden">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 5: Harden</h2>
+    <span class="time-badge">45&ndash;55 min</span>
+  </div>
+
+  <div class="grid-2">
+    <div>
+      <div class="card">
+        <h3>Failure Modes</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Kafka down:</strong> <span>Matching fails fast (503 to rider app; retry with exponential backoff). Location updates queue in the driver app (4s pings buffered locally). On Kafka recovery, each driver app flushes with a random jitter value (0&ndash;30s window). At 1M drivers flushing 7&ndash;8 pings each, the 30s jitter spreads ~33K flushes/sec, within normal operating range. In-progress trips continue: the WebSocket GW is still up, and position data is cached client-side; a degraded UI banner is shown.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Redis geo-index node down:</strong> <span>Matching Service detects failure and switches to Cassandra 'latest' row fallback. Latency increases (~200ms vs &lt;5ms) but matching continues. On-call paged immediately. Redis geo-index is re-warmed from Cassandra 'latest' rows on node replacement; no manual intervention required.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Redis memory pressure (silent risk):</strong> <span>If Redis starts evicting keys before the node goes down, driver positions disappear from the geo-index silently. Match quality degrades without any error. Alert on eviction rate crossing 0 (not just binary node health). This is the earliest warning signal for a geo-index degradation event.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>ETA drift on hard reservation:</strong> <span>An "ending soon" driver accepts a pre-match but then runs late (traffic, slow current passenger). If the driver's ETA slips beyond the 5-minute commitment window, the system sends a notification to the waiting passenger with the updated ETA. The driver remains locked; the passenger can choose to cancel. Cancellation re-runs matching from the cached candidate list.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Trip stuck in 'matched':</strong> <span>Driver locked via Redis SET NX but never ACKs the app notification. After 90 seconds without a state transition, the Trip Consumer publishes a re-match event. The original driver lock is deleted. Matching re-runs from cached candidates. If cache has expired, a fresh geo query is executed.</span></div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Consistency Model</h3>
+        <table>
+          <tr><th>Component</th><th>Model</th><th>Staleness Budget</th></tr>
+          <tr><td>User auth, accounts</td><td style="color:var(--green)">Strong</td><td>Zero (Postgres primary)</td></tr>
+          <tr><td>Trip state transitions</td><td style="color:var(--green)">Strong</td><td>Zero (Postgres ACID)</td></tr>
+          <tr><td>Driver location (hot)</td><td style="color:var(--orange)">Eventual</td><td>One ping cycle (4s)</td></tr>
+          <tr><td>Driver location (Cassandra)</td><td style="color:var(--orange)">Eventual</td><td>Seconds (W=2, R=1)</td></tr>
+          <tr><td>Surge pricing, ETA estimates</td><td style="color:var(--orange)">Eventual</td><td>30&ndash;60s (accepted degradation)</td></tr>
+          <tr><td>Trip history, receipts</td><td style="color:var(--orange)">Eventual</td><td>Minutes (acceptable)</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h3>Observability</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>p99 latency per boundary:</strong> <span>API GW, Matching Service, Location Service, each storage hop (Redis GEOSEARCH, Cassandra write, Postgres trip write). Label all metrics with <code>service</code>, <code>operation</code>, <code>status</code>. Enables drill-down: total p99 &rarr; service p99 &rarr; operation p99.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Kafka consumer lag:</strong> <span>Tight alert on the <code>location-updates</code> consumer group lag. Lag spike = Location Consumer falling behind = Redis geo-index becomes stale = match quality degrades. This is the earliest warning signal for systemic write backpressure.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Redis health (three tiers):</strong> <span>(1) Binary node health alert for immediate oncall page. (2) Memory utilization alert at 80% capacity as early warning. (3) Eviction rate alert at &gt;0 events/sec as the critical silent-degradation signal.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Error rates per service:</strong> <span>Match failure rate, driver ping rejection rate, trip creation failure rate, WebSocket disconnection rate. Any sustained increase above p99 baseline triggers oncall.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Distributed tracing:</strong> <span>Trace ID injected at the client (driver or rider app). Propagated through WS GW / API GW &rarr; services &rarr; Kafka message headers &rarr; consumers &rarr; storage. Enables reconstructing any slow request end-to-end. Critical for diagnosing which hop is responsible for a p99 breach.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Synthetic canary:</strong> <span>Every 60 seconds, a canary rider requests a trip and a canary driver accepts it. Measure time-to-match, time-to-first-location-update, time-to-trip-end. Alerts on e2e match latency exceeding 30s SLA.</span></div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Security (gap to close)</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>JWT validation at gateway:</strong> <span>API Gateway and WebSocket Gateway validate JWT on every connection. Services behind the LB accept only internal traffic (mTLS or network policy). A driver without a valid JWT cannot publish location pings.</span></div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#x26A0;</span>
+            <div class="check-text"><strong>Driver location spoofing:</strong> <span>This was not designed during the session. A malicious driver could send fabricated GPS coordinates to appear near high-demand areas. Mitigation: signed location payloads from the driver app (HMAC with a per-device secret), validated by the Location Service before ingestion. GPS velocity checks (flag pings that imply impossible speed) as a secondary heuristic.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Fare integrity:</strong> <span>Fare is always calculated server-side on trip end, never trusted from the client. The Trip Service reads start_time, end_time, and the GPS trace from Cassandra history to compute the fare. Client-submitted fare values are ignored.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Rider/driver isolation:</strong> <span>A rider can only subscribe to the location stream for their own active trip. A driver can only update their own position. The WS GW validates trip membership before routing any pub/sub message.</span></div>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Geo-Distribution</h3>
+    <div class="grid-3">
+      <div>
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:8px">City-local services</div>
+        <p>Matching, Location Service, WebSocket Gateway, Redis geo-index, and Cassandra location tables are all city-local. A trip never crosses city boundaries, so city partitioning isolates blast radius: an incident in Paris does not affect New York. The city_id is the shard key for all city-local data.</p>
+      </div>
+      <div>
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:8px">Global services</div>
+        <p>Postgres accounts is global (single primary, regional read replicas in high-traffic cities). No per-city replication needed for accounts; riders use the app globally. For trips, the global Postgres primary holds cross-city history; city-local shards hold active and recent trips for fast access during the trip lifecycle.</p>
+      </div>
+      <div>
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:8px">Cross-boundary + compliance</div>
+        <p>Airport transfers between adjacent cities: tiered search expands to neighboring city cells if the candidate pool is below threshold. EU GDPR: European rider and driver data must stay within EU infrastructure. This constrains where the global Postgres primary for EU users can be placed; EU accounts cannot route to a US primary. Separate EU-region primary required.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout staff">
+    <strong>Staff signal:</strong> Do not just list observability metrics; explain what each one is an early warning signal for. "Kafka consumer lag on the location-updates topic is not just a pipeline health metric; it directly predicts match quality degradation because a lagging consumer means Redis geo-index staleness, which means match candidates are outdated. This is why the alert threshold must be tight."
+  </div>
+</section>
+
+<!-- PHASE 6: WRAP -->
+<section id="wrap">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 6: Wrap</h2>
+    <span class="time-badge">55&ndash;60 min</span>
+  </div>
+
+  <div class="grid-3" style="margin-bottom:20px">
+    <div class="tradeoff-item">
+      <h4>Postgres vs Cassandra for Trips</h4>
+      <div class="chose">&#x2714; Chose: Postgres (ACID state transitions)</div>
+      <div class="gave">&#x2205; Gave up: linear write scalability at fleet scale.</div>
+      <div class="when">Storage-agnostic interface keeps the migration path open. Switch to Cassandra trips table when Postgres sharding becomes operationally painful. Migration is a 1-file adapter change, not a re-architecture.</div>
+    </div>
+    <div class="tradeoff-item">
+      <h4>Hard vs Soft Reservation</h4>
+      <div class="chose">&#x2714; Chose: hard reservation for "ending soon" drivers</div>
+      <div class="gave">&#x2205; Gave up: flexibility. A hard reservation may occasionally mean a longer wait if ETA drifts.</div>
+      <div class="when">Simpler state machine. Rider gets a confirmed driver. Manual cancel as escape hatch. Soft reservation adds a second matching race at trip-end time with no clear winner semantics.</div>
+    </div>
+    <div class="tradeoff-item">
+      <h4>Fail-fast vs Queue on Kafka Failure</h4>
+      <div class="chose">&#x2714; Chose: per-data-type (fail-fast for match, queue for location)</div>
+      <div class="gave">&#x2205; Gave up: uniform failure behavior. More client-side logic required.</div>
+      <div class="when">Match requests failing fast (503 + retry) is better UX than waiting indefinitely for Kafka recovery. Location pings queueing silently in the app is acceptable because a 30s gap in location history is not user-visible.</div>
+    </div>
+  </div>
+
+  <div class="grid-2" style="margin-bottom:20px">
+    <div class="tradeoff-item">
+      <h4>Two-path Matching (sync + async)</h4>
+      <div class="chose">&#x2714; Chose: synchronous Redis geo-query for match decision; Kafka for downstream fan-out</div>
+      <div class="gave">&#x2205; Gave up: uniform async architecture. Two code paths to reason about.</div>
+      <div class="when">Putting the match decision behind Kafka would add 5&ndash;50ms async latency to a path where the rider is actively waiting. The match decision must be synchronous. Downstream effects (notify driver, create trip record, trigger payment) are naturally async.</div>
+    </div>
+    <div class="tradeoff-item">
+      <h4>Geohash vs H3</h4>
+      <div class="chose">&#x2714; Chose: geohash (interview clarity)</div>
+      <div class="gave">&#x2205; Gave up: uniform neighbor distances. Geohash rectangles have non-uniform corner distances.</div>
+      <div class="when">H3 (Uber's real system) uses hexagonal cells with 6 equidistant neighbors, better for uniform coverage at high driver density. For a 60-minute interview, geohash is the right answer to explain; note H3 as the production upgrade when asked.</div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h3>What I Did Not Cover</h3>
+    <table>
+      <tr><th>Skipped Area</th><th>Next Hardest Problem</th></tr>
+      <tr>
+        <td>WebSocket Gateway internals</td>
+        <td>Connection registry at millions of concurrent connections; sticky routing on the LB layer; cross-node fan-out when rider and location update are on different WS GW instances (Redis pub/sub per trip_id or a gossip protocol between nodes).</td>
+      </tr>
+      <tr>
+        <td>Payment internals</td>
+        <td>Idempotent charge triggers (driver ends trip twice?), payout scheduling, fraud detection pipeline, dispute handling. Separate microservice with its own consistency guarantees.</td>
+      </tr>
+      <tr>
+        <td>Path-finding / routing</td>
+        <td>Treated as a perfect-SLA external black box. In practice: geo-distributed routing clusters (MapBox, Google Maps, or in-house), caching of popular route segments, graceful degradation to static ETA estimates on routing service failure.</td>
+      </tr>
+      <tr>
+        <td>Surge pricing algorithm</td>
+        <td>Demand/supply ratio computed per geohash cell, smoothed with a rolling window. Distributed counter in Redis aggregated by a surge pricing service. Accepted 30&ndash;60s staleness by design.</td>
+      </tr>
+      <tr>
+        <td>Driver onboarding and vehicle management</td>
+        <td>Background check pipeline, document upload, vehicle metadata. Low-volume, high-latency, human-in-the-loop. Separate async pipeline, not part of the trip hot path.</td>
+      </tr>
+      <tr>
+        <td>Multi-instance WS GW fan-out</td>
+        <td>When the rider and the Location Consumer are on different WS GW nodes, the consumer must route the location update to the correct node. Approaches: Redis pub/sub per trip_id (each WS GW node subscribes to channels for its connected trips), or a Kafka partition-per-trip model where each WS GW node is assigned a partition range.</td>
+      </tr>
+    </table>
+  </div>
+
+  <div class="card" style="margin-bottom:20px">
+    <h3>Open Risks</h3>
+    <ul class="checklist">
+      <li>
+        <span class="check-icon warn">&#x26A0;</span>
+        <div class="check-text">
+          <strong>Driver location spoofing:</strong> <span>Not mitigated in the design session. A driver can send fabricated GPS coordinates to appear near high-demand areas (GPS spoofing for surge abuse) or appear at a pickup while actually elsewhere. Requires signed payloads + velocity checks. Flagged as a security gap in the debrief.</span>
+        </div>
+      </li>
+      <li>
+        <span class="check-icon warn">&#x26A0;</span>
+        <div class="check-text">
+          <strong>Redis eviction silent degradation:</strong> <span>Redis evicting geo-index keys under memory pressure degrades match quality without triggering any error or alert unless eviction rate is explicitly monitored. The binary "Redis is up/down" alert is insufficient. Eviction rate alert at &gt;0 events/sec is the critical signal to add.</span>
+        </div>
+      </li>
+      <li>
+        <span class="check-icon warn">&#x26A0;</span>
+        <div class="check-text">
+          <strong>Hard reservation ETA drift:</strong> <span>A pre-matched driver running significantly late creates a poor rider experience. The system notifies the rider with updated ETA, but there is no automatic escalation path for extreme drift (e.g. driver gets stuck in traffic for 20 minutes). An SLA threshold (e.g. ETA &gt; 15 min past original commitment) should trigger automatic re-match with a compensatory credit to the rider.</span>
+        </div>
+      </li>
+      <li>
+        <span class="check-icon warn">&#x26A0;</span>
+        <div class="check-text">
+          <strong>Kafka single-cluster SPOF:</strong> <span>A Kafka cluster failure halts location ingestion and trip event processing. Active trips continue (state already committed in Postgres; WS GW still up). New matching fails. Multi-AZ Kafka deployment (minimum) or MirrorMaker cross-region replication (for geo-resiliency) should be added before GA. Recovery path: flush queued location updates from driver apps with jitter after Kafka recovers.</span>
+        </div>
+      </li>
+    </ul>
+  </div>
+
+  <div class="callout staff">
+    <strong>Closing statement (say this out loud):</strong> "I designed a ride-sharing marketplace for 20M DAU riders and 3M active drivers handling 15M trips/day. The key trade-offs were: Postgres for trips (ACID state machine, storage-agnostic interface), hard reservation for pre-matched drivers (simpler state machine, rider gets a confirmed assignment), and two-path matching (synchronous Redis geo-query for the decision, Kafka async fan-out for downstream effects). The biggest gaps are: WebSocket gateway internals at millions of concurrent connections, driver location spoofing mitigation, and Kafka multi-AZ resiliency. What area would you like to go deeper on?"
+  </div>
+</section>
+
+</main>
+</body>
+</html>

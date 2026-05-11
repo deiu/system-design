@@ -1,0 +1,1526 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rate Limiting &amp; Backpressure Design — Staff Engineer Reference</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --blue: #58a6ff;
+      --green: #3fb950;
+      --orange: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+      --teal: #39d353;
+      --pink: #f778ba;
+      --c-frame: #3498db;
+      --c-est: #27ae60;
+      --c-sketch: #e67e22;
+      --c-zoom: #8e44ad;
+      --c-harden: #e74c3c;
+      --c-wrap: #16a085;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Helvetica, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      display: flex;
+    }
+
+    nav {
+      width: 220px;
+      min-width: 220px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 24px 0;
+      flex-shrink: 0;
+      order: 1;
+    }
+
+    nav h2 {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 0 20px 12px;
+    }
+
+    nav a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 20px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      border-right: 3px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+    }
+
+    nav a:hover {
+      color: var(--text);
+    }
+
+    nav a.frame {
+      border-right-color: var(--c-frame);
+      color: #7fbde8;
+    }
+
+    nav a.est {
+      border-right-color: var(--c-est);
+      color: #6ec47f;
+    }
+
+    nav a.sketch {
+      border-right-color: var(--c-sketch);
+      color: #d9a05a;
+    }
+
+    nav a.zoom {
+      border-right-color: var(--c-zoom);
+      color: #b07dd4;
+    }
+
+    nav a.harden {
+      border-right-color: var(--c-harden);
+      color: #e87c75;
+    }
+
+    nav a.wrap {
+      border-right-color: var(--c-wrap);
+      color: #4dbfa9;
+    }
+
+    main {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .page-header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 32px 48px 28px;
+    }
+
+    .page-header h1 {
+      font-size: 26px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .page-header p {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .header-meta {
+      display: flex;
+      gap: 16px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid;
+    }
+
+    .badge.scale {
+      color: var(--orange);
+      border-color: #5a4010;
+      background: #1f1a0e;
+    }
+
+    .badge.type {
+      color: var(--blue);
+      border-color: #0c2a4a;
+      background: #0d1e33;
+    }
+
+    .badge.time {
+      color: var(--green);
+      border-color: #0d3318;
+      background: #0c1f12;
+    }
+
+    .badge.warn {
+      color: var(--red);
+      border-color: #3a1010;
+      background: #1a0808;
+    }
+
+    section {
+      padding: 40px 48px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    section:last-child {
+      border-bottom: none;
+    }
+
+    .phase-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .phase-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .phase-label h2 {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .phase-label .time-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 22px;
+      margin-bottom: 16px;
+    }
+
+    .card h3 {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+    }
+
+    .scope-box {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.9;
+    }
+
+    .scope-in {
+      color: var(--green);
+    }
+
+    .scope-out {
+      color: var(--red);
+    }
+
+    .scope-key {
+      color: var(--muted);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    th {
+      background: #1c2128;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      padding: 9px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 9px 14px;
+      border-bottom: 1px solid #21262d;
+      vertical-align: top;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    td code {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--pink);
+    }
+
+    .code-block {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.7;
+      overflow-x: auto;
+      margin-bottom: 16px;
+      color: #c9d1d9;
+    }
+
+    .code-block .kw {
+      color: var(--purple);
+    }
+
+    .code-block .ty {
+      color: var(--blue);
+    }
+
+    .code-block .cm {
+      color: var(--muted);
+    }
+
+    .code-block .st {
+      color: var(--green);
+    }
+
+    .code-block .nm {
+      color: var(--orange);
+    }
+
+    ul.bullets {
+      list-style: none;
+      padding: 0;
+      margin-bottom: 16px;
+    }
+
+    ul.bullets li {
+      padding: 5px 0 5px 20px;
+      position: relative;
+      color: var(--text);
+    }
+
+    ul.bullets li::before {
+      content: "▸";
+      position: absolute;
+      left: 0;
+      color: var(--muted);
+    }
+
+    .callout {
+      border-radius: 6px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      border-left: 3px solid;
+      font-size: 13px;
+    }
+
+    .callout.staff {
+      background: #1a1430;
+      border-color: var(--purple);
+      color: #cbb8f5;
+    }
+
+    .callout.warn {
+      background: #1f1a0e;
+      border-color: var(--orange);
+      color: #e8c57a;
+    }
+
+    .callout.info {
+      background: #0d1e33;
+      border-color: var(--blue);
+      color: #8ec5f5;
+    }
+
+    .callout.risk {
+      background: #1e0d0d;
+      border-color: var(--red);
+      color: #f08080;
+    }
+
+    .callout strong {
+      font-weight: 700;
+    }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      text-align: center;
+    }
+
+    .metric-card .val {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--blue);
+      margin-bottom: 4px;
+    }
+
+    .metric-card .lbl {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    .metric-card .sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .tech-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 12px 0;
+      border-bottom: 1px solid #21262d;
+    }
+
+    .tech-row:last-child {
+      border-bottom: none;
+    }
+
+    .tech-name {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--pink);
+      min-width: 150px;
+      padding-top: 1px;
+    }
+
+    .tech-use {
+      color: var(--text);
+      font-size: 13px;
+      flex: 1;
+    }
+
+    .tech-tradeoff {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .checklist {
+      list-style: none;
+      padding: 0;
+    }
+
+    .checklist li {
+      display: flex;
+      gap: 10px;
+      padding: 6px 0;
+      border-bottom: 1px solid #21262d;
+      font-size: 13px;
+    }
+
+    .checklist li:last-child {
+      border-bottom: none;
+    }
+
+    .check-icon {
+      color: var(--green);
+      font-size: 14px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .check-icon.warn {
+      color: var(--orange);
+    }
+
+    .check-text {
+      flex: 1;
+    }
+
+    .check-text strong {
+      color: var(--text);
+    }
+
+    .check-text span {
+      color: var(--muted);
+    }
+
+    .tradeoff-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+    }
+
+    .tradeoff-item h4 {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .tradeoff-item .chose {
+      color: var(--green);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .gave {
+      color: var(--orange);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .when {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .diagram-wrap {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+
+    .schema-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: #0d1117;
+      border-radius: 4px;
+      border-left: 2px solid var(--border);
+    }
+
+    .tier-row {
+      display: flex;
+      gap: 0;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .tier-cell {
+      flex: 1;
+      padding: 14px 16px;
+      border-right: 1px solid var(--border);
+    }
+
+    .tier-cell:last-child {
+      border-right: none;
+    }
+
+    .tier-cell .tier-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 6px;
+    }
+
+    .tier-cell .tier-val {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .tier-cell .tier-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .tier-hot {
+      background: #1a1206;
+    }
+
+    .tier-warm {
+      background: #0d1e14;
+    }
+
+    .tier-cold {
+      background: #0d1520;
+    }
+
+    #frame .phase-dot {
+      background: var(--c-frame);
+    }
+
+    #frame .phase-label h2 {
+      color: #7fbde8;
+    }
+
+    #est .phase-dot {
+      background: var(--c-est);
+    }
+
+    #est .phase-label h2 {
+      color: #6ec47f;
+    }
+
+    #sketch .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #sketch .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #models .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #models .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #tech .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #tech .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #zoom .phase-dot {
+      background: var(--c-zoom);
+    }
+
+    #zoom .phase-label h2 {
+      color: #b07dd4;
+    }
+
+    #harden .phase-dot {
+      background: var(--c-harden);
+    }
+
+    #harden .phase-label h2 {
+      color: #e87c75;
+    }
+
+    #wrap .phase-dot {
+      background: var(--c-wrap);
+    }
+
+    #wrap .phase-label h2 {
+      color: #4dbfa9;
+    }
+
+    @media (max-width: 900px) {
+
+      .grid-2,
+      .grid-3,
+      .metrics-row {
+        grid-template-columns: 1fr;
+      }
+
+      nav {
+        display: none;
+      }
+
+      section {
+        padding: 28px 24px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <nav>
+    <h2>Rate Limiting</h2>
+    <a href="#frame" class="frame">Frame</a>
+    <a href="#est" class="est">Estimate</a>
+    <a href="#models" class="sketch">Data Models</a>
+    <a href="#sketch" class="sketch">Architecture</a>
+    <a href="#tech" class="sketch">Tech Decisions</a>
+    <a href="#zoom" class="zoom">Algorithm Zoom</a>
+    <a href="#harden" class="harden">Harden</a>
+    <a href="#wrap" class="wrap">Wrap</a>
+  </nav>
+
+  <main>
+
+    <div class="page-header">
+      <h1>Rate Limiting &amp; Backpressure Design</h1>
+      <p>Distributed per-tenant request throttling, quota enforcement, and graceful load shedding. Staff Engineer reference.</p>
+      <div class="header-meta">
+        <span class="badge scale">Distributed &middot; 1M req/sec</span>
+        <span class="badge type">Infra / Multi-Tenant Archetype</span>
+        <span class="badge time">60-minute interview</span>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 1: FRAME -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="frame">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 1: Frame</h2>
+        <span class="time-badge">0&ndash;5 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Clarifying Questions Asked</h3>
+          <ul class="bullets">
+            <li>What are we rate limiting? <strong style="color:var(--blue)">API requests from customer agents to the Datadog ingestion APIs. Also applies to internal service calls between Datadog microservices.</strong></li>
+            <li>What is the total request volume? <strong style="color:var(--blue)">1 million requests/sec aggregate across all tenants.</strong></li>
+            <li>How many tenants? <strong style="color:var(--blue)">50,000 organizations. Limits are per-tenant (per org_id).</strong></li>
+            <li>What limit granularities are needed? <strong style="color:var(--blue)">Per second (burst control) and per minute (sustained rate). Different limits per plan tier (free, pro, enterprise).</strong></li>
+            <li>What should happen when a limit is exceeded? <strong style="color:var(--blue)">Return 429 Too Many Requests with Retry-After header. Do not silently drop. Log the rejection.</strong></li>
+            <li>Latency budget for the rate limiter itself? <strong style="color:var(--blue)">&lt; 1ms p99 overhead per request. Must not be the bottleneck.</strong></li>
+            <li>What happens if the rate limiter service goes down? <strong style="color:var(--blue)">Fail open (allow all requests) or fail closed (reject all)? Fail open for ingestion APIs (data loss is worse than over-accepting). Fail closed for billing/provisioning APIs.</strong></li>
+            <li>Distributed deployment? <strong style="color:var(--blue)">Yes. Multiple ingestion PoPs (Points of Presence) in different regions. Rate limit must be global, not per-PoP.</strong></li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Problem Statement + Scope</h3>
+          <div class="scope-box">
+            <div><span class="scope-key">Problem:</span> A distributed rate limiter that enforces<br>
+              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;per-tenant request quotas at 1M req/sec<br>
+              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;aggregate, adds &lt; 1ms overhead, is globally<br>
+              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;consistent, and degrades gracefully when its<br>
+              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;own dependencies fail.</div>
+            <br>
+            <div><span class="scope-in">&#10003; In scope:</span><br>
+              &nbsp;&nbsp;per-tenant per-second and per-minute limits<br>
+              &nbsp;&nbsp;plan-tier limit tiers (free, pro, enterprise)<br>
+              &nbsp;&nbsp;sliding window algorithm<br>
+              &nbsp;&nbsp;distributed counter synchronization<br>
+              &nbsp;&nbsp;backpressure signaling (Retry-After)<br>
+              &nbsp;&nbsp;graceful degradation (fail open/closed)
+            </div>
+            <br>
+            <div><span class="scope-out">&#10007; Out of scope:</span><br>
+              &nbsp;&nbsp;billing metering (separate system)<br>
+              &nbsp;&nbsp;user-level (sub-tenant) limits<br>
+              &nbsp;&nbsp;cost-based throttling (by CPU cost of request)<br>
+              &nbsp;&nbsp;adaptive throttling based on downstream health
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> Probe the fail-open vs. fail-closed choice before designing the system. A rate limiter that fails closed is a single point of failure that, when unavailable, drops all traffic. A rate limiter that fails open cannot enforce limits during its outage. The correct answer depends on what you're protecting: a safety-critical internal API (fail closed) or a data ingestion API (fail open, alert on limit bypass). Designing a rate limiter without knowing its failure mode is an incomplete design.
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 2: ESTIMATE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="est">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 2: Estimate</h2>
+        <span class="time-badge">5&ndash;10 min</span>
+      </div>
+
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="val">1,000,000</div>
+          <div class="lbl">Total req/sec</div>
+          <div class="sub">aggregate across all tenants</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">20</div>
+          <div class="lbl">Avg req/sec/tenant</div>
+          <div class="sub">1M / 50k orgs</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">10,000</div>
+          <div class="lbl">Hot tenant (p99)</div>
+          <div class="sub">top 1% of orgs req/sec</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~2M</div>
+          <div class="lbl">Counter ops/sec</div>
+          <div class="sub">2 Redis ops per request: INCR + EXPIRE check</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Estimation Table</h3>
+        <table>
+          <tr>
+            <th>Layer</th>
+            <th>Scale</th>
+            <th>Technology</th>
+            <th>Shards / Partitions</th>
+            <th>Replicas</th>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--orange);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data in Transit</td>
+          </tr>
+          <tr>
+            <td>Async accounting sync</td>
+            <td style="color:var(--blue)">low volume (async per-PoP)</td>
+            <td><code>Kafka</code></td>
+            <td>total &divide; broker capacity (see ref table)</td>
+            <td>3</td>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--green);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest</td>
+          </tr>
+          <tr>
+            <td>Rate limit counters</td>
+            <td style="color:var(--green)">5 MB (100k keys &times; 50 B) &middot; 2M ops/sec</td>
+            <td><code>Redis</code></td>
+            <td>4 nodes sharded by org_id (explicit)</td>
+            <td>n/a (throughput-constrained, not storage)</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <h3>Estimation Table</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Parameter</th>
+                  <th>Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>Total requests/sec</td><td>1,000,000</td></tr>
+                <tr><td>Tenants</td><td>50,000</td></tr>
+                <tr><td>Avg rate limit check</td><td>2 Redis ops/request</td></tr>
+                <tr><td>Redis ops/sec required</td><td>2,000,000</td></tr>
+                <tr><td>Redis throughput (single node)</td><td>~1M ops/sec</td></tr>
+                <tr><td>Redis cluster nodes needed</td><td>2&ndash;4 (with sharding by org_id)</td></tr>
+                <tr><td>Counter key size</td><td>~50 bytes per (org_id, window)</td></tr>
+                <tr><td>Active windows per org</td><td>2 (current second + current minute)</td></tr>
+                <tr><td>Total active keys</td><td>50,000 &times; 2 = 100,000 keys</td></tr>
+                <tr><td>Redis memory for counters</td><td>~5 MB (trivial)</td></tr>
+                <tr><td>Rate limiter latency budget</td><td>1ms (round-trip to Redis on same rack)</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <h3>Architectural Consequences</h3>
+            <ul class="bullets">
+              <li>2M Redis ops/sec exceeds single Redis node capacity (~1M ops/sec). Shard Redis by org_id across 4 nodes. Each node handles 500k ops/sec with headroom.</li>
+              <li>Counter state is tiny (100k keys &times; 50B = 5 MB). Memory is not the bottleneck &mdash; throughput is.</li>
+              <li>1ms latency budget = co-locate Redis with the ingestion PoP. Cross-region Redis synchronization adds 50&ndash;100ms; not acceptable for the request path. Solution: per-PoP local Redis + async global sync for accounting.</li>
+              <li>Hot tenants (10k req/sec) generate 20k Redis ops/sec for that one org. A single Redis shard handles this; no hot-key mitigation needed at this scale.</li>
+              <li>Fail-open path: if Redis is unavailable, the rate limiter must not add latency. Local in-process circuit breaker bypasses Redis within 5ms of detecting Redis unavailability.</li>
+              <li>Sizing class: Distributed system (1M req/sec, multi-region). Per-PoP Redis cluster, async global accounting, circuit breaker.</li>
+            </ul>
+          </div>
+
+          <div class="card" style="margin-bottom:16px">
+            <h3>Sizing Class</h3>
+            <table>
+              <thead>
+                <tr><th>Dimension</th><th>Value</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Request volume</td><td>1M req/sec (distributed)</td></tr>
+                <tr><td>Redis cluster</td><td>4 nodes, sharded by org_id</td></tr>
+                <tr><td>Accounting sync</td><td>Async via Kafka</td></tr>
+                <tr><td>Failure mode</td><td>Circuit breaker, fail-open</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout info">
+        <strong>Two-number method:</strong> 1M req/sec &times; 2 Redis ops = 2M Redis ops/sec. Single Redis node = ~1M ops/sec. Therefore: 2 Redis nodes minimum, 4 for headroom. At 50B per key &times; 100k active keys = 5 MB &mdash; memory is irrelevant. The only constraint is ops/sec. This is a throughput problem, not a storage problem.
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Infrastructure Reference: Capacity &amp; Throughput per Node</h3>
+        <table>
+          <tr>
+            <th>System</th>
+            <th>Node Storage</th>
+            <th>RAM per Node</th>
+            <th>Write Throughput</th>
+            <th>Read Throughput</th>
+            <th>Key Constraint</th>
+          </tr>
+          <tr>
+            <td><strong>Postgres</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>64&ndash;256 GB</td>
+            <td>1k&ndash;10k writes/sec (ACID + fsync)</td>
+            <td>10k&ndash;100k QPS (indexed)</td>
+            <td>Single writer; read scale via replicas; ~500 connections (use PgBouncer)</td>
+          </tr>
+          <tr>
+            <td><strong>Redis</strong></td>
+            <td>RAM only</td>
+            <td>32&ndash;128 GB usable</td>
+            <td>100k&ndash;500k ops/sec</td>
+            <td>500k&ndash;1M ops/sec</td>
+            <td>RAM is the hard ceiling; single-threaded command loop; Redis Cluster for horizontal scale</td>
+          </tr>
+          <tr>
+            <td><strong>Kafka</strong></td>
+            <td>1&ndash;8 TB disk</td>
+            <td>32&ndash;64 GB (page cache)</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>Partitions are the parallelism unit; max ~4k partitions/broker; throughput scales linearly with brokers</td>
+          </tr>
+          <tr>
+            <td><strong>Cassandra</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>32&ndash;64 GB</td>
+            <td>10k&ndash;100k writes/sec</td>
+            <td>5k&ndash;50k reads/sec</td>
+            <td>Optimized for writes (LSM); reads expensive if not partition-key-aligned; RF=3 typical</td>
+          </tr>
+          <tr>
+            <td><strong>TSDB</strong></td>
+            <td>1&ndash;8 TB SSD</td>
+            <td>32&ndash;128 GB</td>
+            <td>1M&ndash;10M samples/sec</td>
+            <td>100&ndash;1k queries/sec</td>
+            <td>Cardinality is the real limit; ~1 KB RAM per active series; Gorilla ~16 bytes/point</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- DATA MODELS & SCHEMAS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="models">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Data Models &amp; Schemas</h2>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <h3>Rate Limit Configuration</h3>
+            <p style="font-size:12px;color:var(--muted);margin-bottom:10px;">Stored in Postgres, loaded into config cache</p>
+            <table>
+              <thead>
+                <tr><th>Column</th><th>Type</th><th>Notes</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>org_id</code></td><td>text</td><td>PRIMARY KEY</td></tr>
+                <tr><td><code>plan_tier</code></td><td>enum</td><td>free, pro, enterprise</td></tr>
+                <tr><td><code>per_second_limit</code></td><td>int</td><td>default: free=100, pro=1000, enterprise=100000</td></tr>
+                <tr><td><code>per_minute_limit</code></td><td>int</td><td>default: free=1000, pro=50000, enterprise=5000000</td></tr>
+                <tr><td><code>burst_factor</code></td><td>float</td><td>multiplier on per_second_limit for short bursts (default 2.0)</td></tr>
+                <tr><td><code>api_endpoint</code></td><td>text</td><td>can be * (all endpoints) or specific path prefix</td></tr>
+                <tr><td><code>fail_open</code></td><td>bool</td><td>true = allow requests when rate limiter unavailable</td></tr>
+                <tr><td><code>created_at, updated_at</code></td><td>timestamptz</td><td></td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">Limit configs are read-rarely, referenced on every request. Loaded into a local in-process cache (LRU, max 100k entries) at startup. Config changes propagate via Redis pub/sub; affected org_id entries are invalidated within 1 second.</div>
+          </div>
+
+          <div class="card">
+            <h3>Redis Counter Keys</h3>
+            <p style="font-size:12px;color:var(--muted);margin-bottom:10px;">Naming convention</p>
+            <table>
+              <thead>
+                <tr><th>Key Pattern</th><th>Type</th><th>TTL</th><th>Notes</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>rl:{org_id}:s:{unix_second}</code></td><td>string (INCR)</td><td>2 seconds</td><td>per-second sliding window counter</td></tr>
+                <tr><td><code>rl:{org_id}:m:{unix_minute}</code></td><td>string (INCR)</td><td>90 seconds</td><td>per-minute sliding window counter</td></tr>
+                <tr><td><code>rl:{org_id}:burst:{unix_second}</code></td><td>string (INCR)</td><td>2 seconds</td><td>burst allowance counter (tracks burst_factor credit)</td></tr>
+                <tr><td><code>rl:config:{org_id}</code></td><td>hash</td><td>no TTL</td><td>cached limit config (avoids Postgres read on hot path)</td></tr>
+                <tr><td><code>rl:throttled:{org_id}</code></td><td>string (SET)</td><td>60 seconds</td><td>set when org is in throttled state; cleared when rate drops below limit</td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">All keys are prefixed with <code>rl:</code> for namespace isolation. TTL on counter keys is 2&times; the window to handle clock skew between PoPs. INCR is atomic; no race conditions. The key <code>rl:{org_id}:s:{second}</code> and <code>rl:{org_id}:m:{minute}</code> allow independent per-second and per-minute enforcement without any Lua scripts.</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <h3>Rate Limit Decision Result</h3>
+            <p style="font-size:12px;color:var(--muted);margin-bottom:10px;">Returned by rate limiter library</p>
+            <table>
+              <thead>
+                <tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>allowed</code></td><td>bool</td><td>true if request is within limits; false if should be rejected</td></tr>
+                <tr><td><code>limit</code></td><td>int</td><td>the applicable limit (per-second or per-minute, whichever fired)</td></tr>
+                <tr><td><code>remaining</code></td><td>int</td><td>requests remaining in current window (for Retry-After calculation)</td></tr>
+                <tr><td><code>reset_at</code></td><td>int64</td><td>Unix timestamp when the current window resets</td></tr>
+                <tr><td><code>retry_after_sec</code></td><td>int</td><td>seconds until the request can be retried (0 if allowed)</td></tr>
+                <tr><td><code>limit_type</code></td><td>enum</td><td>per_second, per_minute, burst</td></tr>
+                <tr><td><code>org_id</code></td><td>text</td><td>which org was checked</td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">The result struct is passed to the HTTP middleware, which sets the standard headers: X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After. These headers are required for all 429 responses per RFC 6585.</div>
+          </div>
+
+          <div class="card">
+            <h3>Rejection Event</h3>
+            <p style="font-size:12px;color:var(--muted);margin-bottom:10px;">Published to Kafka for accounting + alerting</p>
+            <table>
+              <thead>
+                <tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>org_id</code></td><td>text</td><td>which org was throttled</td></tr>
+                <tr><td><code>api_endpoint</code></td><td>text</td><td>which endpoint</td></tr>
+                <tr><td><code>timestamp_ms</code></td><td>int64</td><td>when the rejection occurred</td></tr>
+                <tr><td><code>limit_type</code></td><td>string</td><td>per_second, per_minute</td></tr>
+                <tr><td><code>request_count_in_window</code></td><td>int</td><td>current counter value at time of rejection</td></tr>
+                <tr><td><code>limit_value</code></td><td>int</td><td>configured limit that was exceeded</td></tr>
+                <tr><td><code>pop_id</code></td><td>string</td><td>which PoP/region rejected the request</td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">Rejection events are batched (100ms) before publishing to Kafka. The accounting service aggregates these to compute per-org throttle rates, which feed the billing/usage dashboard and alerting (alert org's ops team if throttled &gt; 1% of requests).</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 3: ARCHITECTURE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="sketch">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 3: Architecture</h2>
+        <span class="time-badge">10&ndash;25 min</span>
+      </div>
+
+      <div class="diagram-wrap">
+        <svg viewBox="0 0 1400 1010" width="100%" style="min-width:960px;display:block;" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#58a6ff"/>
+            </marker>
+            <marker id="arr-red" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#f85149"/>
+            </marker>
+            <marker id="arr-muted" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#8b949e"/>
+            </marker>
+            <marker id="arr-green" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#3fb950"/>
+            </marker>
+            <marker id="arr-orange" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#d29922"/>
+            </marker>
+          </defs>
+
+          <!-- Panel backgrounds -->
+          <rect x="10" y="10" width="430" height="790" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <rect x="460" y="10" width="480" height="790" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <rect x="960" y="10" width="430" height="790" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+
+          <!-- Panel labels -->
+          <text x="225" y="38" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#8b949e" text-anchor="middle" letter-spacing="1.5">REQUEST PATH</text>
+          <text x="700" y="38" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#8b949e" text-anchor="middle" letter-spacing="1.5">RATE LIMITER CORE</text>
+          <text x="1175" y="38" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#8b949e" text-anchor="middle" letter-spacing="1.5">GLOBAL SYNC</text>
+
+          <!-- ═══ REQUEST PATH (left panel) ═══ -->
+
+          <!-- Ingestion Client -->
+          <rect x="65" y="55" width="310" height="52" rx="6" fill="#1a2a4a" stroke="#3d6a9e" stroke-width="1.5"/>
+          <text x="220" y="77" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#58a6ff" text-anchor="middle">Ingestion Client (Agent)</text>
+          <text x="220" y="95" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">sends API requests with org_id API key</text>
+
+          <!-- Arrow -->
+          <line x1="220" y1="107" x2="220" y2="137" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- API Gateway -->
+          <rect x="65" y="140" width="310" height="60" rx="6" fill="#1e2030" stroke="#30363d" stroke-width="1.5"/>
+          <text x="220" y="163" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#e6edf3" text-anchor="middle">API Gateway / Load Balancer</text>
+          <text x="220" y="181" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">TLS termination; extracts org_id from API key header</text>
+
+          <!-- Arrow -->
+          <line x1="220" y1="200" x2="220" y2="228" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Rate Limit Middleware -->
+          <rect x="65" y="231" width="310" height="62" rx="6" fill="#2a1a4a" stroke="#9060cc" stroke-width="1.5"/>
+          <text x="220" y="255" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#bc8cff" text-anchor="middle">Rate Limit Middleware</text>
+          <text x="220" y="273" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">inline in request path; &lt; 1ms budget</text>
+          <text x="220" y="287" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">calls Rate Limiter Service</text>
+
+          <!-- Horizontal connector to Rate Limiter Core -->
+          <line x1="375" y1="262" x2="458" y2="262" stroke="#bc8cff" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arr)"/>
+
+          <!-- Branch: allowed (left) -->
+          <line x1="140" y1="293" x2="140" y2="325" stroke="#3fb950" stroke-width="1.5" marker-end="url(#arr-green)"/>
+          <text x="148" y="313" font-family="system-ui,sans-serif" font-size="12" fill="#3fb950">allowed</text>
+
+          <!-- Ingestion Service -->
+          <rect x="65" y="328" width="145" height="52" rx="6" fill="#0d2a1a" stroke="#1f6b37" stroke-width="1.5"/>
+          <text x="137" y="351" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#3fb950" text-anchor="middle">Ingestion Service</text>
+          <text x="137" y="368" font-family="system-ui,sans-serif" font-size="11" fill="#8b949e" text-anchor="middle">normal request processing</text>
+
+          <!-- Branch: rejected (right) -->
+          <line x1="300" y1="293" x2="300" y2="325" stroke="#f85149" stroke-width="1.5" marker-end="url(#arr-red)"/>
+          <text x="308" y="313" font-family="system-ui,sans-serif" font-size="12" fill="#f85149">rejected</text>
+
+          <!-- 429 Response -->
+          <rect x="225" y="328" width="150" height="52" rx="6" fill="#2a0d0d" stroke="#7a2020" stroke-width="1.5"/>
+          <text x="300" y="350" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#f85149" text-anchor="middle">429 Response</text>
+          <text x="300" y="366" font-family="system-ui,sans-serif" font-size="11" fill="#8b949e" text-anchor="middle">Retry-After: {N}</text>
+          <text x="300" y="378" font-family="system-ui,sans-serif" font-size="11" fill="#8b949e" text-anchor="middle">X-RateLimit-Remaining: 0</text>
+
+          <!-- Async rejection event arrow -->
+          <line x1="220" y1="360" x2="220" y2="420" stroke="#8b949e" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-muted)"/>
+
+          <!-- Rejection Event box -->
+          <rect x="65" y="423" width="310" height="52" rx="6" fill="#1a1a1a" stroke="#30363d" stroke-width="1"/>
+          <text x="220" y="445" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#8b949e" text-anchor="middle">Rejection Event (async)</text>
+          <text x="220" y="463" font-family="system-ui,sans-serif" font-size="12" fill="#555f6b" text-anchor="middle">published to Kafka; non-blocking</text>
+
+          <!-- Arrow to global sync panel -->
+          <line x1="375" y1="449" x2="958" y2="449" stroke="#8b949e" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-muted)"/>
+
+          <!-- ═══ RATE LIMITER CORE (center panel) ═══ -->
+
+          <!-- Rate Limiter Service -->
+          <rect x="510" y="55" width="380" height="62" rx="6" fill="#2a1a0d" stroke="#9e6020" stroke-width="1.5"/>
+          <text x="700" y="79" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#d29922" text-anchor="middle">Rate Limiter Service</text>
+          <text x="700" y="97" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">stateless; co-located with ingestion PoP; N pods</text>
+
+          <!-- Arrow -->
+          <line x1="700" y1="117" x2="700" y2="145" stroke="#d29922" stroke-width="1.5" marker-end="url(#arr-orange)"/>
+
+          <!-- Local Config Cache -->
+          <rect x="510" y="148" width="380" height="62" rx="6" fill="#1e2030" stroke="#30363d" stroke-width="1.5"/>
+          <text x="700" y="172" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#e6edf3" text-anchor="middle">Local Config Cache (LRU)</text>
+          <text x="700" y="190" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">in-process; org_id &rarr; limit config; invalidated via Redis pub/sub</text>
+
+          <!-- Arrow -->
+          <line x1="700" y1="210" x2="700" y2="238" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Redis Cluster -->
+          <rect x="510" y="241" width="380" height="62" rx="6" fill="#2a1a4a" stroke="#9060cc" stroke-width="1.5"/>
+          <text x="700" y="265" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#bc8cff" text-anchor="middle">Redis Cluster (per PoP)</text>
+          <text x="700" y="283" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">4 shards; INCR per-second + per-minute counters; &lt; 0.5ms p99 RTT</text>
+
+          <!-- Arrow: Redis unavailable path to circuit breaker -->
+          <line x1="700" y1="303" x2="700" y2="333" stroke="#f85149" stroke-width="1.5" marker-end="url(#arr-red)"/>
+          <text x="708" y="322" font-family="system-ui,sans-serif" font-size="12" fill="#f85149">Redis unavailable</text>
+
+          <!-- Circuit Breaker -->
+          <rect x="510" y="336" width="380" height="72" rx="6" fill="#2a0d0d" stroke="#7a2020" stroke-width="1.5"/>
+          <text x="700" y="360" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#f85149" text-anchor="middle">Circuit Breaker</text>
+          <text x="700" y="378" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">detects Redis latency &gt; 5ms; opens circuit</text>
+          <text x="700" y="394" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">fail-open: allow all requests; alert on circuit open</text>
+
+          <!-- Decision Logic box (right of Redis) -->
+          <rect x="510" y="440" width="380" height="72" rx="6" fill="#0d1e33" stroke="#1a3a5c" stroke-width="1.5"/>
+          <text x="700" y="464" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#58a6ff" text-anchor="middle">Decision Logic</text>
+          <text x="700" y="482" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">INCR counter; compare to limit</text>
+          <text x="700" y="498" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">return allowed/rejected with remaining + reset_at</text>
+
+          <!-- Arrow from Redis to Decision Logic -->
+          <line x1="700" y1="303" x2="700" y2="438" stroke="#bc8cff" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr)"/>
+
+          <!-- Return arrow from Decision Logic back to Rate Limiter Service (middleware) -->
+          <line x1="510" y1="476" x2="460" y2="476" stroke="#58a6ff" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr)"/>
+          <text x="480" y="468" font-family="system-ui,sans-serif" font-size="11" fill="#8b949e" text-anchor="middle">result</text>
+
+          <!-- ═══ GLOBAL SYNC (right panel) ═══ -->
+
+          <!-- Rejection Events Kafka -->
+          <rect x="1010" y="55" width="340" height="62" rx="6" fill="#2a1a0d" stroke="#9e6020" stroke-width="1.5"/>
+          <text x="1180" y="79" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#d29922" text-anchor="middle">Rejection Events (Kafka)</text>
+          <text x="1180" y="97" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">batched per-PoP rejection events</text>
+
+          <!-- Arrow -->
+          <line x1="1180" y1="117" x2="1180" y2="147" stroke="#d29922" stroke-width="1.5" marker-end="url(#arr-orange)"/>
+
+          <!-- Global Accounting Service -->
+          <rect x="1010" y="150" width="340" height="62" rx="6" fill="#1a2a4a" stroke="#3d6a9e" stroke-width="1.5"/>
+          <text x="1180" y="174" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#58a6ff" text-anchor="middle">Global Accounting Service</text>
+          <text x="1180" y="192" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">aggregates per-org throttle rate across all PoPs; 1-min resolution</text>
+
+          <!-- Arrow -->
+          <line x1="1180" y1="212" x2="1180" y2="242" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Postgres global quota ledger -->
+          <rect x="1010" y="245" width="340" height="62" rx="6" fill="#1e2030" stroke="#30363d" stroke-width="1.5"/>
+          <text x="1180" y="269" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#e6edf3" text-anchor="middle">Postgres (global quota ledger)</text>
+          <text x="1180" y="287" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">per-org byte/request totals for billing; not in request path</text>
+
+          <!-- Config update dashed arrow back left -->
+          <line x1="1010" y1="350" x2="960" y2="350" stroke="#8b949e" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-muted)"/>
+
+          <!-- Config Update box -->
+          <rect x="1010" y="330" width="340" height="60" rx="6" fill="#1a1a1a" stroke="#30363d" stroke-width="1"/>
+          <text x="1180" y="354" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#8b949e" text-anchor="middle">Config Update (Postgres &rarr; config cache)</text>
+          <text x="1180" y="372" font-family="system-ui,sans-serif" font-size="12" fill="#555f6b" text-anchor="middle">propagates via Redis pub/sub within 1s</text>
+
+          <!-- Arrow from accounting to config update -->
+          <line x1="1180" y1="307" x2="1180" y2="328" stroke="#8b949e" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-muted)"/>
+
+          <!-- Arrow from config update down to usage dashboard -->
+          <line x1="1180" y1="390" x2="1180" y2="438" stroke="#39d353" stroke-width="1.5" marker-end="url(#arr-green)"/>
+
+          <!-- Usage Dashboard / Alerting -->
+          <rect x="1010" y="441" width="340" height="72" rx="6" fill="#0d2a1a" stroke="#1f6b37" stroke-width="1.5"/>
+          <text x="1180" y="465" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#3fb950" text-anchor="middle">Usage Dashboard / Alerting</text>
+          <text x="1180" y="483" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">org-facing: 'You used 95% of your quota'</text>
+          <text x="1180" y="499" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e" text-anchor="middle">internal: alert on orgs throttled &gt; 5%</text>
+
+          <!-- Panel separator lines -->
+          <line x1="445" y1="20" x2="445" y2="790" stroke="#30363d" stroke-width="1" stroke-dasharray="6,4"/>
+          <line x1="945" y1="20" x2="945" y2="790" stroke="#30363d" stroke-width="1" stroke-dasharray="6,4"/>
+
+          <!-- ═══ SHARED INFRA FOOTER ═══ -->
+          <rect x="20" y="800" width="1360" height="200" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <text x="700" y="818" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#8b949e" letter-spacing="1">SHARED INFRASTRUCTURE</text>
+
+          <text x="247" y="836" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#f85149">Redis Cluster (per PoP)</text>
+          <text x="247" y="852" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">token bucket counters per org (INCR + EXPIRE)</text>
+          <text x="247" y="868" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">per-PoP geo-distribution &middot; cluster mode</text>
+          <text x="247" y="884" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">local config cache sync via pub/sub</text>
+
+          <text x="700" y="836" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#bc8cff">Kafka</text>
+          <text x="700" y="852" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">rejection events topic (async)</text>
+          <text x="700" y="868" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">partition by org_id &middot; acks=all</text>
+          <text x="700" y="884" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">feeds global accounting &amp; alerting</text>
+
+          <text x="1153" y="836" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#3fb950">Postgres</text>
+          <text x="1153" y="852" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">global quota ledger (org byte/request totals)</text>
+          <text x="1153" y="868" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">ACID &middot; billing source of truth</text>
+          <text x="1153" y="884" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">config propagates via Redis pub/sub</text>
+
+          <line x1="30" y1="900" x2="1370" y2="900" stroke="#21262d" stroke-width="0.5"/>
+
+          <text x="247" y="913" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="700" y="913" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="1153" y="913" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-style="italic" fill="#556068">if down:</text>
+
+          <text x="247" y="929" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#c9a44a">circuit breaker opens; rate limiting fails open</text>
+          <text x="247" y="945" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#c9a44a">abuse risk; local config cache used as fallback</text>
+
+          <text x="700" y="929" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#c9a44a">rejection events drop (async fire-and-forget)</text>
+          <text x="700" y="945" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#c9a44a">rate limiting enforced; accounting lags until recovery</text>
+
+          <text x="1153" y="929" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#c9a44a">quota updates stall; limits use cached Redis value</text>
+          <text x="1153" y="945" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#c9a44a">services starting during outage fail to load config</text>
+        </svg>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- TECHNOLOGY DECISIONS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="tech">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Technology Decisions</h2>
+        <span class="time-badge">25&ndash;35 min</span>
+      </div>
+
+      <div class="card">
+        <h3>Component Decisions</h3>
+        <table>
+          <thead>
+            <tr><th>Component</th><th>Choice</th><th>Why</th><th>Trade-off</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Counter store</strong></td>
+              <td>Redis (INCR + EXPIRE)</td>
+              <td>atomic INCR prevents race conditions; &lt; 0.5ms p99 at same-rack; no Lua scripts needed</td>
+              <td>single-threaded Redis is the bottleneck; shard by org_id to scale</td>
+            </tr>
+            <tr>
+              <td><strong>Algorithm</strong></td>
+              <td>sliding window with fixed buckets (per-second + per-minute)</td>
+              <td>two INCR ops per request; no sorted sets needed; simpler than sliding window log</td>
+              <td>not a true sliding window; edge case: requests at window boundary counted in both windows (acceptable: max 2x burst for one second)</td>
+            </tr>
+            <tr>
+              <td><strong>Config cache</strong></td>
+              <td>in-process LRU + Redis pub/sub invalidation</td>
+              <td>eliminates Postgres reads on hot path; config changes propagate &lt; 1s</td>
+              <td>stale config if Redis pub/sub is delayed; TTL fallback of 100ms prevents stale cache &gt; 100ms in worst case</td>
+            </tr>
+            <tr>
+              <td><strong>Global sync</strong></td>
+              <td>async Kafka accounting</td>
+              <td>rejection events are not in the request path; accounting is eventual</td>
+              <td>global quota enforcement is per-PoP only; a tenant could exceed global quota by a factor of (num_PoPs) during a brief Redis sync gap</td>
+            </tr>
+            <tr>
+              <td><strong>Failure mode</strong></td>
+              <td>fail-open for ingestion</td>
+              <td>data loss is worse than excess ingestion</td>
+              <td>a Redis outage disables rate limiting entirely; monitor circuit breaker state; alert immediately</td>
+            </tr>
+            <tr>
+              <td><strong>Retry-After</strong></td>
+              <td>calculated as (window_reset_at - now_sec)</td>
+              <td>gives client a concrete time to retry; prevents retry storms</td>
+              <td>clients must respect Retry-After; SDK enforces this; raw HTTP clients may not</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- ZOOM: SLIDING WINDOW ALGORITHM -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="zoom">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Zoom: Sliding Window Algorithm</h2>
+        <span class="time-badge">35&ndash;50 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Fixed Window Counter (Naive)</h3>
+          <ul class="bullets">
+            <li><strong>Implementation:</strong> Redis key <code>rl:{org_id}:{unix_second}</code>. INCR on each request. If counter &gt; limit, reject.</li>
+            <li><strong>Problem:</strong> a burst at the boundary of two windows can allow 2&times; the limit. Example: limit 100/sec. 100 requests at t=0.99s (window N) and 100 requests at t=1.01s (window N+1) = 200 requests in 0.02 seconds. Both windows see 100 and both allow.</li>
+            <li><strong>Acceptable for most use cases:</strong> the 2&times; burst lasts at most 1 second. For ingestion APIs, this is acceptable. For payment APIs or login rate limiting, it is not.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Sliding Window Log (Precise)</h3>
+          <ul class="bullets">
+            <li><strong>Implementation:</strong> Redis sorted set <code>rl:{org_id}:log</code> with timestamps as scores. ZADD current_timestamp; ZREMRANGEBYSCORE 0 (now - window); ZCARD &rarr; count; compare to limit.</li>
+            <li><strong>Cost:</strong> 3 Redis ops (ZADD + ZREMRANGEBYSCORE + ZCARD) vs. 1 (INCR). 3&times; more ops.</li>
+            <li><strong>Memory:</strong> sorted set stores every request timestamp for the window duration. At 10,000 req/sec/tenant &times; 60s window = 600,000 entries per tenant. At 50k tenants: 30 billion entries. Memory explosion. Not viable.</li>
+            <li><strong>When to use:</strong> low-traffic APIs (&lt; 100 req/sec per tenant) where precision matters (login rate limiting, password reset, 2FA).</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> The algorithm choice is not a one-size-fits-all question. Interviewers want to hear: "I'd use fixed window with 2-bucket approximation for the ingestion API (1M req/sec, 2&times; burst acceptable), and sliding window log for the auth API (&lt; 1k req/sec, security-critical, precision required)." The key insight is that the per-request Redis memory cost makes the log algorithm unusable at ingestion scale. Fixed window with two adjacent buckets (current + previous) weighted by time position within the window gives a 98% approximation of sliding window at 1/3 the memory cost. This is the production-grade choice.
+      </div>
+
+      <div class="grid-2">
+        <div class="tradeoff-item">
+          <h4>Local vs. global consistency</h4>
+          <p style="font-size:12px;color:var(--muted);margin-bottom:6px;">Per-PoP Redis vs. global distributed counter</p>
+          <div class="chose">Chose: Per-PoP Redis with async accounting.</div>
+          <div class="gave">Gave up: Tenant can exceed global limit by up to (num_PoPs &times; per_PoP_limit) during PoP sync gap.</div>
+          <div class="when">When it matters: For ingestion APIs this is acceptable. Traffic is geo-distributed and the sync gap is milliseconds. For billing caps (hard dollar limits): use global distributed counter with Gossip-based sync (e.g., CRDTs).</div>
+        </div>
+
+        <div class="tradeoff-item">
+          <h4>Fail-open vs. fail-closed</h4>
+          <p style="font-size:12px;color:var(--muted);margin-bottom:6px;">Circuit breaker behavior on Redis failure</p>
+          <div class="chose">Chose: Fail-open (allow all requests) for ingestion.</div>
+          <div class="gave">Gave up: Rate limiting disabled during Redis outage.</div>
+          <div class="when">When it matters: Ingestion data loss is worse than temporarily over-accepting. Fail-closed for auth and billing APIs. Alert immediately on circuit open; Redis SLA must be 99.99% to minimize fail-open window.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 5: HARDEN -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="harden">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 5: Harden</h2>
+        <span class="time-badge">50&ndash;55 min</span>
+      </div>
+
+      <div class="card">
+        <h3>Failure Mode Checklist</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <span class="check-text">
+              <strong>Redis node failure</strong>
+              <span> &mdash; one of 4 Redis shards fails. Tenants whose counters are on that shard temporarily bypass rate limiting (fail-open) or all requests are rejected (fail-closed). Mitigated: Redis shards run in primary-replica pairs. On primary failure, replica promoted in &lt; 5 seconds via Redis Sentinel. Window of vulnerability: &lt; 5 seconds.</span>
+            </span>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <span class="check-text">
+              <strong>Hot tenant spikes</strong>
+              <span> &mdash; a single org sends 100k req/sec (10&times; normal limit). Generates 200k Redis ops/sec on one shard. Redis shard handles up to 500k ops/sec; this is within capacity. The tenant starts getting 429s immediately; their counter is already at the limit.</span>
+            </span>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <span class="check-text">
+              <strong>Config change propagation delay</strong>
+              <span> &mdash; admin raises a tenant's limit; their requests still get 429s for up to 100ms (LRU cache TTL). Acceptable. For emergency limit increases (incident response), provide a "flush cache" API that directly updates Redis config key + sends pub/sub invalidation.</span>
+            </span>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <span class="check-text">
+              <strong>Clock skew between PoPs</strong>
+              <span> &mdash; two PoPs have clocks skewed by 50ms. Counter keys are bucketed by Unix second. A request at t=999ms on PoP-A increments window N; same request forwarded to PoP-B at t=1050ms increments window N+1. Each window sees 1 request; acceptable. TTL of 2 seconds ensures stale counters do not accumulate.</span>
+            </span>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <span class="check-text">
+              <strong>Retry storm after 429</strong>
+              <span> &mdash; clients receive 429 and immediately retry, amplifying the request volume. Mitigated: Retry-After header with a specific number of seconds. Datadog SDK enforces jittered exponential backoff; raw HTTP clients may not respect it. Rate limiter doubles the Retry-After window for clients that retry within the specified delay (detected by checking burst counter).</span>
+            </span>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <span class="check-text">
+              <strong>Per-PoP rate limit bypass</strong>
+              <span> &mdash; a tenant routes all traffic to one PoP to get (num_PoPs &times; limit) throughput. Detected by the global accounting service. If global throttle rate &gt; 2&times; per-PoP limit, the accounting service lowers the per-PoP limit for that tenant via config update.</span>
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Quota Enforcement Layers</h3>
+          <ul class="bullets">
+            <li><strong>Layer 1 (ingestion PoP):</strong> per-second rate limit enforced in &lt; 1ms. Protects against request bursts.</li>
+            <li><strong>Layer 2 (global accounting):</strong> per-minute and per-hour quotas enforced asynchronously. Protects against sustained over-use.</li>
+            <li><strong>Layer 3 (billing hard cap):</strong> per-day and per-month byte quotas enforced at the ingestor level (post-rate-limit). Protects against unbounded cost.</li>
+            <li>Each layer is independent; failure of one layer does not disable the others.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Observability</h3>
+          <ul class="bullets">
+            <li>Rate limiter emits: <code>ratelimit.allowed</code> (counter), <code>ratelimit.rejected</code> (counter, tagged by org_id + limit_type), <code>ratelimit.redis_latency_ms</code> (histogram), <code>ratelimit.circuit_open</code> (gauge).</li>
+            <li>Dashboard: per-org rejection rate, Redis p99 latency, circuit breaker state.</li>
+            <li>Alert: rejection rate for any org &gt; 10% of requests for &gt; 5 minutes &rarr; notify org's ops team.</li>
+            <li>Alert: Redis p99 latency &gt; 5ms &rarr; scale Redis cluster or investigate hot key.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 6: WRAP -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="wrap">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 6: Wrap</h2>
+        <span class="time-badge">55&ndash;60 min</span>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <h3>What I'd Ship First</h3>
+          <ul class="bullets">
+            <li>Single Redis node (no sharding) + fixed window counter. Per-second limit only.</li>
+            <li>In-process config cache loaded from Postgres at startup. No pub/sub invalidation yet.</li>
+            <li>Circuit breaker: if Redis RTT &gt; 5ms, fail-open for 10 seconds.</li>
+            <li>Basic rejection logging to stdout, forwarded to existing log pipeline.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>What I'd Add Next</h3>
+          <ul class="bullets">
+            <li>Redis cluster sharded by org_id (4 nodes).</li>
+            <li>Per-minute limit (second Redis INCR).</li>
+            <li>Config invalidation via Redis pub/sub on config change.</li>
+            <li>Rejection event publishing to Kafka and global accounting service.</li>
+            <li>Retry-After calculation and response headers.</li>
+            <li>Per-PoP limit adjustment based on global accounting signal.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Known Risks</h3>
+          <ul class="bullets">
+            <li>Fixed window 2&times; burst edge case: document it; do not paper over it. Customers whose SLO assumes exactly 100 req/sec may be surprised.</li>
+            <li>Redis pub/sub reliability: if the Redis primary that serves pub/sub channels fails, config invalidation stops until failover. TTL-based fallback (100ms) prevents indefinite stale cache.</li>
+            <li>The global quota bypass via multi-PoP routing is a deliberate tenant behavior some will discover. Close this gap by moving the global accounting service onto the same latency tier as the per-PoP limiter (Gossip-based CRDT counter). Trade-off: adds 5ms latency to every request. Not worth it until a customer actually abuses it.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> The rate limiter is one of the few components in the system where the failure behavior must be decided in advance and cannot be changed at runtime without data loss risk. "Fail-open" and "fail-closed" are not implementation details &mdash; they are product decisions. A senior interviewer will ask: "What happens to your rate limiter during a Redis outage?" If your answer is "the system keeps running but limits are unenforced," that is fail-open. If it is "all requests are rejected until Redis recovers," that is fail-closed. Know which choice you made, why, and what the blast radius is. This is the most important question in this design.
+      </div>
+    </section>
+
+  </main>
+
+</body>
+
+</html>

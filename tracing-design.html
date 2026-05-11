@@ -1,0 +1,1711 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Distributed Tracing System Design — Staff Engineer Reference</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --blue: #58a6ff;
+      --green: #3fb950;
+      --orange: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+      --teal: #39d353;
+      --pink: #f778ba;
+      --c-frame: #3498db;
+      --c-est: #27ae60;
+      --c-sketch: #e67e22;
+      --c-zoom: #8e44ad;
+      --c-harden: #e74c3c;
+      --c-wrap: #16a085;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Helvetica, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      display: flex;
+    }
+
+    nav {
+      width: 220px;
+      min-width: 220px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 24px 0;
+      flex-shrink: 0;
+      order: 1;
+    }
+
+    nav h2 {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 0 20px 12px;
+    }
+
+    nav a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 20px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      border-right: 3px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+    }
+
+    nav a:hover {
+      color: var(--text);
+    }
+
+    nav a.frame {
+      border-right-color: var(--c-frame);
+      color: #7fbde8;
+    }
+
+    nav a.est {
+      border-right-color: var(--c-est);
+      color: #6ec47f;
+    }
+
+    nav a.sketch {
+      border-right-color: var(--c-sketch);
+      color: #d9a05a;
+    }
+
+    nav a.zoom {
+      border-right-color: var(--c-zoom);
+      color: #b07dd4;
+    }
+
+    nav a.harden {
+      border-right-color: var(--c-harden);
+      color: #e87c75;
+    }
+
+    nav a.wrap {
+      border-right-color: var(--c-wrap);
+      color: #4dbfa9;
+    }
+
+    main {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .page-header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 32px 48px 28px;
+    }
+
+    .page-header h1 {
+      font-size: 26px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .page-header p {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .header-meta {
+      display: flex;
+      gap: 16px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid;
+    }
+
+    .badge.scale {
+      color: var(--orange);
+      border-color: #5a4010;
+      background: #1f1a0e;
+    }
+
+    .badge.type {
+      color: var(--blue);
+      border-color: #0c2a4a;
+      background: #0d1e33;
+    }
+
+    .badge.time {
+      color: var(--green);
+      border-color: #0d3318;
+      background: #0c1f12;
+    }
+
+    .badge.warn {
+      color: var(--red);
+      border-color: #3a1010;
+      background: #1a0808;
+    }
+
+    section {
+      padding: 40px 48px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    section:last-child {
+      border-bottom: none;
+    }
+
+    .phase-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .phase-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .phase-label h2 {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .phase-label .time-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 22px;
+      margin-bottom: 16px;
+    }
+
+    .card h3 {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+    }
+
+    .scope-box {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.9;
+    }
+
+    .scope-in {
+      color: var(--green);
+    }
+
+    .scope-out {
+      color: var(--red);
+    }
+
+    .scope-key {
+      color: var(--muted);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    th {
+      background: #1c2128;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      padding: 9px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 9px 14px;
+      border-bottom: 1px solid #21262d;
+      vertical-align: top;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    td code {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--pink);
+    }
+
+    .code-block {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.7;
+      overflow-x: auto;
+      margin-bottom: 16px;
+      color: #c9d1d9;
+    }
+
+    .code-block .kw {
+      color: var(--purple);
+    }
+
+    .code-block .ty {
+      color: var(--blue);
+    }
+
+    .code-block .cm {
+      color: var(--muted);
+    }
+
+    .code-block .st {
+      color: var(--green);
+    }
+
+    .code-block .nm {
+      color: var(--orange);
+    }
+
+    ul.bullets {
+      list-style: none;
+      padding: 0;
+      margin-bottom: 16px;
+    }
+
+    ul.bullets li {
+      padding: 5px 0 5px 20px;
+      position: relative;
+      color: var(--text);
+    }
+
+    ul.bullets li::before {
+      content: "▸";
+      position: absolute;
+      left: 0;
+      color: var(--muted);
+    }
+
+    .callout {
+      border-radius: 6px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      border-left: 3px solid;
+      font-size: 13px;
+    }
+
+    .callout.staff {
+      background: #1a1430;
+      border-color: var(--purple);
+      color: #cbb8f5;
+    }
+
+    .callout.warn {
+      background: #1f1a0e;
+      border-color: var(--orange);
+      color: #e8c57a;
+    }
+
+    .callout.info {
+      background: #0d1e33;
+      border-color: var(--blue);
+      color: #8ec5f5;
+    }
+
+    .callout.risk {
+      background: #1e0d0d;
+      border-color: var(--red);
+      color: #f08080;
+    }
+
+    .callout strong {
+      font-weight: 700;
+    }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      text-align: center;
+    }
+
+    .metric-card .val {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--blue);
+      margin-bottom: 4px;
+    }
+
+    .metric-card .lbl {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    .metric-card .sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .tech-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 12px 0;
+      border-bottom: 1px solid #21262d;
+    }
+
+    .tech-row:last-child {
+      border-bottom: none;
+    }
+
+    .tech-name {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--pink);
+      min-width: 150px;
+      padding-top: 1px;
+    }
+
+    .tech-use {
+      color: var(--text);
+      font-size: 13px;
+      flex: 1;
+    }
+
+    .tech-tradeoff {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .checklist {
+      list-style: none;
+      padding: 0;
+    }
+
+    .checklist li {
+      display: flex;
+      gap: 10px;
+      padding: 6px 0;
+      border-bottom: 1px solid #21262d;
+      font-size: 13px;
+    }
+
+    .checklist li:last-child {
+      border-bottom: none;
+    }
+
+    .check-icon {
+      color: var(--green);
+      font-size: 14px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .check-icon.warn {
+      color: var(--orange);
+    }
+
+    .check-text {
+      flex: 1;
+    }
+
+    .check-text strong {
+      color: var(--text);
+    }
+
+    .check-text span {
+      color: var(--muted);
+    }
+
+    .tradeoff-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+    }
+
+    .tradeoff-item h4 {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .tradeoff-item .chose {
+      color: var(--green);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .gave {
+      color: var(--orange);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .when {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .diagram-wrap {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+
+    .schema-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: #0d1117;
+      border-radius: 4px;
+      border-left: 2px solid var(--border);
+    }
+
+    .tier-row {
+      display: flex;
+      gap: 0;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .tier-cell {
+      flex: 1;
+      padding: 14px 16px;
+      border-right: 1px solid var(--border);
+    }
+
+    .tier-cell:last-child {
+      border-right: none;
+    }
+
+    .tier-cell .tier-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 6px;
+    }
+
+    .tier-cell .tier-val {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .tier-cell .tier-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .tier-hot {
+      background: #1a1206;
+    }
+
+    .tier-warm {
+      background: #0d1e14;
+    }
+
+    .tier-cold {
+      background: #0d1520;
+    }
+
+    #frame .phase-dot {
+      background: var(--c-frame);
+    }
+
+    #frame .phase-label h2 {
+      color: #7fbde8;
+    }
+
+    #est .phase-dot {
+      background: var(--c-est);
+    }
+
+    #est .phase-label h2 {
+      color: #6ec47f;
+    }
+
+    #sketch .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #sketch .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #models .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #models .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #tech .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #tech .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #zoom .phase-dot {
+      background: var(--c-zoom);
+    }
+
+    #zoom .phase-label h2 {
+      color: #b07dd4;
+    }
+
+    #harden .phase-dot {
+      background: var(--c-harden);
+    }
+
+    #harden .phase-label h2 {
+      color: #e87c75;
+    }
+
+    #wrap .phase-dot {
+      background: var(--c-wrap);
+    }
+
+    #wrap .phase-label h2 {
+      color: #4dbfa9;
+    }
+
+    @media (max-width: 900px) {
+
+      .grid-2,
+      .grid-3,
+      .metrics-row {
+        grid-template-columns: 1fr;
+      }
+
+      nav {
+        display: none;
+      }
+
+      section {
+        padding: 28px 24px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <main>
+
+    <div class="page-header">
+      <h1>Distributed Tracing System Design</h1>
+      <p>Span collection, trace assembly, sampling, and root-cause analysis at microservice scale. Staff Engineer reference.</p>
+      <div class="header-meta">
+        <span class="badge scale">Fleet scale &middot; 10k traces/sec</span>
+        <span class="badge type">Distributed Tracing Archetype</span>
+        <span class="badge time">60-minute interview</span>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 1: FRAME -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="frame">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 1: Frame</h2>
+        <span class="time-badge">0&ndash;5 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Clarifying Questions Asked</h3>
+          <ul class="bullets">
+            <li>What is the primary use: latency debugging, error tracking, dependency mapping, or all three? <strong style="color:var(--blue)">All three. Latency debugging is the highest priority.</strong></li>
+            <li>What is the ingestion volume? <strong style="color:var(--blue)">10,000 traces/sec; average 20 spans/trace = 200,000 spans/sec.</strong></li>
+            <li>What is the query latency target? <strong style="color:var(--blue)">A single trace lookup by trace_id: &lt; 200ms. Service latency heatmap over 1 hour: &lt; 2s.</strong></li>
+            <li>How many services? <strong style="color:var(--blue)">~5,000 microservices; ~500 deployments changing per day.</strong></li>
+            <li>Retention? <strong style="color:var(--blue)">Raw spans: 15 days. Aggregated service graphs: 13 months.</strong></li>
+            <li>Sampling strategy? <strong style="color:var(--blue)">Head-based sampling by default (configurable rate per service). Error and rare spans always kept regardless.</strong></li>
+            <li>Multi-tenant? <strong style="color:var(--blue)">Yes. Each Datadog org is a tenant. Trace IDs are org-scoped.</strong></li>
+            <li>Can traces be partial? <strong style="color:var(--blue)">Yes. Network drops or agent restarts produce incomplete traces. System must handle partial traces gracefully.</strong></li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Problem Statement + Scope</h3>
+          <div class="scope-box">
+            <div><span class="scope-key">Problem:</span> A distributed tracing pipeline to collect<br>
+              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;spans from 5,000 services, assemble<br>
+              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;complete traces, apply intelligent sampling,<br>
+              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;and serve trace lookups and service<br>
+              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dependency graphs.
+            </div>
+            <br>
+            <div><span class="scope-in">&#10003; In scope:</span><br>
+              &nbsp;&nbsp;span ingestion (SDK &rarr; agent &rarr; collector)<br>
+              &nbsp;&nbsp;trace assembly (join spans by trace_id)<br>
+              &nbsp;&nbsp;head/tail/error sampling<br>
+              &nbsp;&nbsp;trace storage<br>
+              &nbsp;&nbsp;trace lookup by ID<br>
+              &nbsp;&nbsp;service dependency graph query
+            </div>
+            <br>
+            <div><span class="scope-out">&#10007; Out of scope:</span><br>
+              &nbsp;&nbsp;Profiling<br>
+              &nbsp;&nbsp;Log correlation (link only)<br>
+              &nbsp;&nbsp;AI-based anomaly detection on traces<br>
+              &nbsp;&nbsp;Custom span processing (metrics derivation)
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> The trace assembly problem is the core difficulty. A trace spans multiple services across multiple hosts. Spans arrive in any order, from any host, over a ~30s window. Assembly requires grouping by trace_id across a distributed stream. Ask: "Is trace assembly best done at ingest time or at query time?" In-order assembly at ingest is simpler to query but harder to implement at scale. Lazy assembly at query time is simpler to implement but shifts latency to reads. Datadog uses a hybrid: ingest-time partial assembly with query-time gap-filling.
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 2: ESTIMATE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="est">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 2: Estimate</h2>
+        <span class="time-badge">5&ndash;10 min</span>
+      </div>
+
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="val">200k/s</div>
+          <div class="lbl">Span Ingest Rate</div>
+          <div class="sub">10k traces &times; 20 spans</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">1M/s</div>
+          <div class="lbl">Peak Span Rate</div>
+          <div class="sub">5&times; spike during deploy or incident</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~17 TB</div>
+          <div class="lbl">Raw Span Storage/Day</div>
+          <div class="sub">200k &times; 1KB avg &times; 86,400</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~850 GB</div>
+          <div class="lbl">Sampled Storage/Day</div>
+          <div class="sub">5% sampled; 17TB &times; 0.05</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Estimation Table</h3>
+        <table>
+          <tr>
+            <th>Layer</th>
+            <th>Scale</th>
+            <th>Technology</th>
+            <th>Shards / Partitions</th>
+            <th>Replicas</th>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--orange);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data in Transit</td>
+          </tr>
+          <tr>
+            <td>Span ingest stream</td>
+            <td style="color:var(--blue)">200k/sec avg &middot; 1M/sec peak (200 MB/s peak)</td>
+            <td><code>Kafka</code> (shard by org_id, service)</td>
+            <td>total &divide; broker capacity (see ref table)</td>
+            <td>3</td>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--green);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest</td>
+          </tr>
+          <tr>
+            <td>Sampled span store (15d)</td>
+            <td style="color:var(--orange)">~12.75 TB (850 GB/day &times; 15)</td>
+            <td><code>Cassandra</code></td>
+            <td>12.75 TB &divide; node SSD (see ref table)</td>
+            <td>3</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Storage Sizing</h3>
+          <table>
+            <tr><th>Parameter</th><th>Value</th></tr>
+            <tr>
+              <td>Spans/sec (avg)</td>
+              <td style="color:var(--blue)">200,000</td>
+            </tr>
+            <tr>
+              <td>Spans/sec (peak)</td>
+              <td style="color:var(--red)">1,000,000</td>
+            </tr>
+            <tr>
+              <td>Avg span size</td>
+              <td style="color:var(--muted)">~1 KB (serialized proto with attributes)</td>
+            </tr>
+            <tr>
+              <td>Raw span/day</td>
+              <td style="color:var(--red)">17 TB</td>
+            </tr>
+            <tr>
+              <td>After 5% sampling</td>
+              <td style="color:var(--orange)">850 GB/day</td>
+            </tr>
+            <tr>
+              <td>Sampled storage (15 days)</td>
+              <td style="color:var(--green)">~12.75 TB</td>
+            </tr>
+            <tr>
+              <td>Service graph edges/day</td>
+              <td style="color:var(--muted)">~500 million (5000 services &times; avg 100 callers each)</td>
+            </tr>
+            <tr>
+              <td>Service graph storage/year</td>
+              <td style="color:var(--orange)">~50 TB (aggregated)</td>
+            </tr>
+          </table>
+        </div>
+
+        <div class="card">
+          <h3>Architectural Consequences</h3>
+          <ul class="bullets">
+            <li>200k spans/sec cannot go to a single backend; need a Kafka cluster + shard by (org_id, service).</li>
+            <li>Peak of 1M/sec (during incidents) is when traces are most valuable &mdash; sampling must preserve error spans 100% even at peak.</li>
+            <li>17 TB/day raw is untenable without sampling; at 5% head sampling, 850 GB/day is manageable in Cassandra.</li>
+            <li>Trace assembly requires grouping by trace_id across arbitrary hosts &rarr; aggregator tier with consistent hashing by trace_id.</li>
+            <li>Service dependency graph is high-read (always shown on dashboard); pre-aggregate in a time-series store (1-min resolution).</li>
+            <li>Sizing class: Fleet scale (&gt;1M spans/sec at peak, 10+ PB/year raw). Custom sampler, dedicated trace assembler tier.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Sizing Class</h3>
+        <table>
+          <tr><th>Result</th><th>Class</th><th>Implication</th></tr>
+          <tr>
+            <td style="color:var(--muted)">&lt; 1k QPS, &lt; 1 TB</td>
+            <td style="color:var(--green);font-weight:700">Single machine</td>
+            <td>One Postgres, one app server. Do not over-engineer.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">1k&ndash;100k QPS, 1&ndash;100 TB</td>
+            <td style="color:var(--orange);font-weight:700">Small cluster</td>
+            <td>Horizontal app tier, one primary DB + read replicas, basic caching.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">100k&ndash;1M QPS, 100 TB&ndash;1 PB</td>
+            <td style="color:var(--red);font-weight:700">Distributed system</td>
+            <td>Sharding, Kafka, CDN, purpose-built storage.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">&gt; 1M QPS, &gt; 1 PB</td>
+            <td style="color:var(--purple);font-weight:700">Fleet scale</td>
+            <td>Everything distributed, custom storage, multi-region.</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <strong>Two-number method:</strong> 10k traces/sec &times; 20 spans/trace &times; 1 KB/span = 200 MB/sec. Over a day that is 17 TB of raw span data. 17 TB &times; 365 = 6.2 PB/year. That number makes head-based sampling non-negotiable. The question becomes: what fraction of traces to keep, and which ones to always keep regardless of sample rate.
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Infrastructure Reference: Capacity &amp; Throughput per Node</h3>
+        <table>
+          <tr>
+            <th>System</th>
+            <th>Node Storage</th>
+            <th>RAM per Node</th>
+            <th>Write Throughput</th>
+            <th>Read Throughput</th>
+            <th>Key Constraint</th>
+          </tr>
+          <tr>
+            <td><strong>Postgres</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>64&ndash;256 GB</td>
+            <td>1k&ndash;10k writes/sec (ACID + fsync)</td>
+            <td>10k&ndash;100k QPS (indexed)</td>
+            <td>Single writer; read scale via replicas; ~500 connections (use PgBouncer)</td>
+          </tr>
+          <tr>
+            <td><strong>Redis</strong></td>
+            <td>RAM only</td>
+            <td>32&ndash;128 GB usable</td>
+            <td>100k&ndash;500k ops/sec</td>
+            <td>500k&ndash;1M ops/sec</td>
+            <td>RAM is the hard ceiling; single-threaded command loop; Redis Cluster for horizontal scale</td>
+          </tr>
+          <tr>
+            <td><strong>Kafka</strong></td>
+            <td>1&ndash;8 TB disk</td>
+            <td>32&ndash;64 GB (page cache)</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>Partitions are the parallelism unit; max ~4k partitions/broker; throughput scales linearly with brokers</td>
+          </tr>
+          <tr>
+            <td><strong>Cassandra</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>32&ndash;64 GB</td>
+            <td>10k&ndash;100k writes/sec</td>
+            <td>5k&ndash;50k reads/sec</td>
+            <td>Optimized for writes (LSM); reads expensive if not partition-key-aligned; RF=3 typical</td>
+          </tr>
+          <tr>
+            <td><strong>TSDB</strong></td>
+            <td>1&ndash;8 TB SSD</td>
+            <td>32&ndash;128 GB</td>
+            <td>1M&ndash;10M samples/sec</td>
+            <td>100&ndash;1k queries/sec</td>
+            <td>Cardinality is the real limit; ~1 KB RAM per active series; Gorilla ~16 bytes/point</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- DATA MODELS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="models">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Data Models &amp; Schemas</h2>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <h3>Span (Wire Format)</h3>
+            <table>
+              <tr>
+                <th>Field</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>trace_id</code></td>
+                <td>uint128</td>
+                <td>128-bit globally unique ID; same for all spans in one trace</td>
+              </tr>
+              <tr>
+                <td><code>span_id</code></td>
+                <td>uint64</td>
+                <td>Unique per span within a trace</td>
+              </tr>
+              <tr>
+                <td><code>parent_span_id</code></td>
+                <td>uint64</td>
+                <td>0 if root span; links to parent in trace tree</td>
+              </tr>
+              <tr>
+                <td><code>service</code></td>
+                <td>string</td>
+                <td>Name of the emitting service</td>
+              </tr>
+              <tr>
+                <td><code>operation</code></td>
+                <td>string</td>
+                <td>Name of the operation (e.g., <code>http.request</code>, <code>db.query</code>)</td>
+              </tr>
+              <tr>
+                <td><code>resource</code></td>
+                <td>string</td>
+                <td>Specific target (e.g., <code>/api/checkout</code>, <code>SELECT * FROM orders</code>)</td>
+              </tr>
+              <tr>
+                <td><code>start_ns</code></td>
+                <td>int64</td>
+                <td>Unix nanoseconds</td>
+              </tr>
+              <tr>
+                <td><code>duration_ns</code></td>
+                <td>int64</td>
+                <td>Span duration in nanoseconds</td>
+              </tr>
+              <tr>
+                <td><code>status</code></td>
+                <td>enum</td>
+                <td>OK, ERROR, UNSET</td>
+              </tr>
+              <tr>
+                <td><code>error_message</code></td>
+                <td>string</td>
+                <td>Present if status=ERROR</td>
+              </tr>
+              <tr>
+                <td><code>tags</code></td>
+                <td>map[string]string</td>
+                <td>Custom attributes; indexed up to 500 keys/org</td>
+              </tr>
+              <tr>
+                <td><code>meta_struct</code></td>
+                <td>bytes</td>
+                <td>Structured payload (stack traces, db query plans)</td>
+              </tr>
+            </table>
+            <div class="schema-note">128-bit trace_id provides 2^128 collision space. Even at 10k traces/sec over 15 days (13 billion traces), collision probability is negligible. The high 64 bits often encode a timestamp for temporal partitioning.</div>
+          </div>
+
+          <div class="card">
+            <h3>Trace Assembly State (In-Memory)</h3>
+            <table>
+              <tr>
+                <th>Field</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>trace_id</code></td>
+                <td>uint128</td>
+                <td>Hash key for aggregator bucket</td>
+              </tr>
+              <tr>
+                <td><code>spans</code></td>
+                <td>[]Span</td>
+                <td>Buffer of received spans; pre-sorted by start_ns on insert</td>
+              </tr>
+              <tr>
+                <td><code>root_found</code></td>
+                <td>bool</td>
+                <td>True when a span with parent_id=0 is received</td>
+              </tr>
+              <tr>
+                <td><code>last_seen_ns</code></td>
+                <td>int64</td>
+                <td>Updated on each span arrival; used for assembly timeout</td>
+              </tr>
+              <tr>
+                <td><code>org_id</code></td>
+                <td>string</td>
+                <td>Set from first span; all subsequent spans must match</td>
+              </tr>
+              <tr>
+                <td><code>sampled</code></td>
+                <td>bool</td>
+                <td>Sampling decision (set when root span arrives or timeout fires)</td>
+              </tr>
+              <tr>
+                <td><code>span_count</code></td>
+                <td>int</td>
+                <td>Used to detect abnormally large traces (&gt; 10,000 spans)</td>
+              </tr>
+            </table>
+            <div class="schema-note">Assembly state is held in memory for 30 seconds (configurable). If root is not seen within 30s, trace is considered partial and flushed as-is. State is sharded by trace_id across assembler pods via consistent hashing.</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <h3>Cassandra: traces Table (Persistent Span Storage)</h3>
+            <table>
+              <tr>
+                <th>Column</th>
+                <th>Type</th>
+                <th>Key / Notes</th>
+              </tr>
+              <tr>
+                <td><code>org_id</code></td>
+                <td>text</td>
+                <td>PARTITION KEY</td>
+              </tr>
+              <tr>
+                <td><code>trace_id</code></td>
+                <td>blob</td>
+                <td>CLUSTERING KEY; allows <code>SELECT * WHERE org_id=X AND trace_id=Y</code></td>
+              </tr>
+              <tr>
+                <td><code>root_service</code></td>
+                <td>text</td>
+                <td>Denormalized from root span; enables service-level queries</td>
+              </tr>
+              <tr>
+                <td><code>start_ms</code></td>
+                <td>bigint</td>
+                <td>CLUSTERING KEY; partitioned by org + day for TTL management</td>
+              </tr>
+              <tr>
+                <td><code>spans_json</code></td>
+                <td>blob</td>
+                <td>Full trace serialized as compressed protobuf</td>
+              </tr>
+              <tr>
+                <td><code>error</code></td>
+                <td>boolean</td>
+                <td>True if any span has status=ERROR; for fast alert queries</td>
+              </tr>
+              <tr>
+                <td><code>duration_ms</code></td>
+                <td>int</td>
+                <td>Root span duration; for latency queries</td>
+              </tr>
+              <tr>
+                <td><code>sampled</code></td>
+                <td>boolean</td>
+                <td>Whether this trace passed sampling</td>
+              </tr>
+            </table>
+            <div class="schema-note">Entire trace stored as one Cassandra row (blobs of spans). This enables O(1) trace lookup by trace_id. Partition key = org_id only, so all traces for an org are co-located; partition GC by TTL (15 days) is efficient.</div>
+          </div>
+
+          <div class="card">
+            <h3>TimeSeries: service_graph_edges (1-Min Aggregation)</h3>
+            <table>
+              <tr>
+                <th>Column</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>from_service</code></td>
+                <td>text</td>
+                <td>Caller service name</td>
+              </tr>
+              <tr>
+                <td><code>to_service</code></td>
+                <td>text</td>
+                <td>Callee service name</td>
+              </tr>
+              <tr>
+                <td><code>org_id</code></td>
+                <td>text</td>
+                <td>Tenant</td>
+              </tr>
+              <tr>
+                <td><code>timestamp</code></td>
+                <td>int64</td>
+                <td>1-minute bucket (Unix ms, floor to minute)</td>
+              </tr>
+              <tr>
+                <td><code>call_count</code></td>
+                <td>int</td>
+                <td>Number of calls in this minute</td>
+              </tr>
+              <tr>
+                <td><code>error_count</code></td>
+                <td>int</td>
+                <td>Number of calls with status=ERROR</td>
+              </tr>
+              <tr>
+                <td><code>p50_ms, p95_ms, p99_ms</code></td>
+                <td>int</td>
+                <td>Latency percentiles for this edge in this minute</td>
+              </tr>
+            </table>
+            <div class="schema-note">Aggregated at the collector tier before storage. 5,000 services &times; average 5 direct dependencies = 25,000 edges. At 1-min resolution for 13 months: 25,000 &times; 527,040 minutes = 13.2 billion rows &mdash; fits in a time-series store (InfluxDB, Prometheus remote write).</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 3: ARCHITECTURE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="sketch">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 3: Architecture</h2>
+        <span class="time-badge">10&ndash;25 min</span>
+      </div>
+
+      <div class="diagram-wrap">
+        <svg viewBox="0 0 1400 920" width="100%" style="min-width:960px;display:block;">
+          <defs>
+            <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#8b949e"/>
+            </marker>
+            <marker id="arr-b" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#58a6ff"/>
+            </marker>
+          </defs>
+
+          <!-- Panel backgrounds -->
+          <rect x="10" y="10" width="685" height="880" rx="10" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+          <rect x="705" y="10" width="685" height="880" rx="10" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+
+          <!-- Panel labels -->
+          <text x="352" y="40" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#d29922" letter-spacing="2">INGEST PATH</text>
+          <text x="1047" y="40" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#58a6ff" letter-spacing="2">QUERY PATH</text>
+
+          <!-- ── INGEST PATH ── -->
+
+          <!-- SDK -->
+          <rect x="197" y="58" width="310" height="54" rx="6" fill="#161b22" stroke="#58a6ff" stroke-width="1.5"/>
+          <text x="352" y="80" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#58a6ff">SDK (tracers)</text>
+          <text x="352" y="98" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">Go/Java/Python/Ruby; auto-instruments HTTP, gRPC, DB calls</text>
+
+          <!-- Arrow -->
+          <line x1="352" y1="112" x2="352" y2="132" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- DD Agent -->
+          <rect x="197" y="133" width="310" height="54" rx="6" fill="#161b22" stroke="#58a6ff" stroke-width="1.5"/>
+          <text x="352" y="155" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#58a6ff">DD Agent (sidecar)</text>
+          <text x="352" y="173" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">batches spans; head sampling if rate configured; forwards to Collector</text>
+
+          <!-- Arrow -->
+          <line x1="352" y1="187" x2="352" y2="207" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Trace Collector Fleet -->
+          <rect x="157" y="208" width="390" height="54" rx="6" fill="#161b22" stroke="#d29922" stroke-width="1.5"/>
+          <text x="352" y="230" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#d29922">Trace Collector Fleet</text>
+          <text x="352" y="248" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">validates org_id; publishes to Kafka sharded by (org_id, trace_id % 256)</text>
+
+          <!-- Arrow -->
+          <line x1="352" y1="262" x2="352" y2="282" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Kafka -->
+          <rect x="157" y="283" width="390" height="54" rx="6" fill="#161b22" stroke="#d29922" stroke-width="1.5"/>
+          <text x="352" y="305" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#d29922">Kafka: spans topic</text>
+          <text x="352" y="323" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">256 partitions; 24h retention for replay</text>
+
+          <!-- Fork lines from Kafka -->
+          <line x1="352" y1="337" x2="352" y2="357" stroke="#8b949e" stroke-width="1.5"/>
+          <line x1="200" y1="357" x2="505" y2="357" stroke="#8b949e" stroke-width="1.5"/>
+          <!-- Left branch arrow -->
+          <line x1="215" y1="357" x2="215" y2="377" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+          <!-- Right branch arrow -->
+          <line x1="490" y1="357" x2="490" y2="377" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Trace Assembler -->
+          <rect x="55" y="378" width="320" height="60" rx="6" fill="#161b22" stroke="#bc8cff" stroke-width="1.5"/>
+          <text x="215" y="402" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#bc8cff">Trace Assembler</text>
+          <text x="215" y="418" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">consistent-hashed by trace_id; buffers spans 30s</text>
+          <text x="215" y="430" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">flushes complete or partial traces</text>
+
+          <!-- Assembler -> Sampler -->
+          <line x1="215" y1="438" x2="215" y2="458" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Sampler -->
+          <rect x="75" y="459" width="280" height="60" rx="6" fill="#161b22" stroke="#8b949e" stroke-width="1.5"/>
+          <text x="215" y="483" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#e6edf3">Sampler</text>
+          <text x="215" y="499" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">head: accept % of traces; error: always accept</text>
+          <text x="215" y="511" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">rare: accept 1/100 of novel resource names</text>
+
+          <!-- Sampler -> Cassandra -->
+          <line x1="215" y1="519" x2="215" y2="539" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Cassandra -->
+          <rect x="65" y="540" width="300" height="54" rx="6" fill="#161b22" stroke="#39d353" stroke-width="1.5"/>
+          <text x="215" y="562" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#39d353">Cassandra Cluster</text>
+          <text x="215" y="580" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">org_id partition; trace_id clustering; 15-day TTL</text>
+
+          <!-- Graph Aggregator -->
+          <rect x="360" y="378" width="295" height="60" rx="6" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+          <text x="507" y="402" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#3fb950">Graph Aggregator</text>
+          <text x="507" y="418" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">reads from/to service pairs; aggregates</text>
+          <text x="507" y="430" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">call_count, error_count, latencies per 1-min</text>
+
+          <!-- Graph Aggregator -> TSDB -->
+          <line x1="507" y1="438" x2="507" y2="458" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- TSDB -->
+          <rect x="360" y="459" width="295" height="60" rx="6" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+          <text x="507" y="483" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#3fb950">TSDB (InfluxDB / Prometheus)</text>
+          <text x="507" y="499" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">service_graph_edges; 13-month retention</text>
+          <text x="507" y="511" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">1-min resolution buckets</text>
+
+          <!-- ── QUERY PATH ── -->
+
+          <!-- Query API -->
+          <rect x="792" y="58" width="510" height="54" rx="6" fill="#161b22" stroke="#58a6ff" stroke-width="1.5"/>
+          <text x="1047" y="80" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#58a6ff">Query API</text>
+          <text x="1047" y="98" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">authenticates org_id; routes to trace lookup or service graph</text>
+
+          <!-- Arrow down from Query API -->
+          <line x1="1047" y1="112" x2="1047" y2="132" stroke="#8b949e" stroke-width="1.5"/>
+          <!-- Fork -->
+          <line x1="870" y1="132" x2="1225" y2="132" stroke="#8b949e" stroke-width="1.5"/>
+          <!-- Left branch -->
+          <line x1="880" y1="132" x2="880" y2="152" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+          <!-- Right branch -->
+          <line x1="1215" y1="132" x2="1215" y2="152" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Trace Lookup -->
+          <rect x="730" y="153" width="295" height="48" rx="6" fill="#161b22" stroke="#8b949e" stroke-width="1.5"/>
+          <text x="877" y="175" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#e6edf3">Trace Lookup</text>
+          <text x="877" y="193" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">resolve trace_id &rarr; Cassandra row</text>
+
+          <!-- Service Graph Query -->
+          <rect x="1065" y="153" width="295" height="48" rx="6" fill="#161b22" stroke="#8b949e" stroke-width="1.5"/>
+          <text x="1212" y="175" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#e6edf3">Service Graph Query</text>
+          <text x="1212" y="193" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">resolve time window &rarr; TSDB edges</text>
+
+          <!-- Trace Lookup -> Cassandra -->
+          <line x1="877" y1="201" x2="877" y2="221" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+          <rect x="730" y="222" width="295" height="42" rx="6" fill="#161b22" stroke="#39d353" stroke-width="1.5"/>
+          <text x="877" y="248" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#39d353">Cassandra</text>
+
+          <!-- Service Graph -> TSDB -->
+          <line x1="1212" y1="201" x2="1212" y2="221" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+          <rect x="1065" y="222" width="295" height="42" rx="6" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+          <text x="1212" y="248" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#3fb950">TSDB</text>
+
+          <!-- Cassandra -> Decompress -->
+          <line x1="877" y1="264" x2="877" y2="284" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+          <rect x="730" y="285" width="295" height="42" rx="6" fill="#161b22" stroke="#8b949e" stroke-width="1.5"/>
+          <text x="877" y="308" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">Decompress + deserialize spans</text>
+
+          <!-- TSDB -> Aggregate -->
+          <line x1="1212" y1="264" x2="1212" y2="284" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+          <rect x="1065" y="285" width="295" height="42" rx="6" fill="#161b22" stroke="#8b949e" stroke-width="1.5"/>
+          <text x="1212" y="308" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">Aggregate edges by time window</text>
+
+          <!-- -> Render waterfall -->
+          <line x1="877" y1="327" x2="877" y2="347" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+          <rect x="730" y="348" width="295" height="42" rx="6" fill="#161b22" stroke="#8b949e" stroke-width="1.5"/>
+          <text x="877" y="372" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">Render trace waterfall</text>
+
+          <!-- -> Render dep graph -->
+          <line x1="1212" y1="327" x2="1212" y2="347" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+          <rect x="1065" y="348" width="295" height="42" rx="6" fill="#161b22" stroke="#8b949e" stroke-width="1.5"/>
+          <text x="1212" y="372" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">Render dependency graph</text>
+
+          <!-- Merge to Response Cache -->
+          <line x1="877" y1="390" x2="877" y2="440" stroke="#8b949e" stroke-width="1.5"/>
+          <line x1="1212" y1="390" x2="1212" y2="440" stroke="#8b949e" stroke-width="1.5"/>
+          <line x1="877" y1="440" x2="1212" y2="440" stroke="#8b949e" stroke-width="1.5"/>
+          <line x1="1047" y1="440" x2="1047" y2="460" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Response Cache -->
+          <rect x="812" y="461" width="470" height="60" rx="6" fill="#161b22" stroke="#39d353" stroke-width="1.5"/>
+          <text x="1047" y="485" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#39d353">Response Cache (Redis)</text>
+          <text x="1047" y="501" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">30s TTL for service graph; no caching for trace lookup (unique per ID)</text>
+          <text x="1047" y="513" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">miss &rarr; re-execute read path; hit &rarr; return immediately</text>
+
+          <!-- Response Cache -> Client -->
+          <line x1="1047" y1="521" x2="1047" y2="541" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Client -->
+          <rect x="892" y="542" width="310" height="42" rx="6" fill="#161b22" stroke="#58a6ff" stroke-width="1.5"/>
+          <text x="1047" y="566" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#58a6ff">Client</text>
+
+          <!-- Legend -->
+          <rect x="730" y="620" width="640" height="90" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <text x="1047" y="642" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" font-weight="700" fill="#8b949e" letter-spacing="1">LEGEND</text>
+          <rect x="750" y="656" width="16" height="10" rx="2" fill="none" stroke="#58a6ff" stroke-width="1.5"/>
+          <text x="774" y="666" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">SDK / Agent / Query API</text>
+          <rect x="750" y="676" width="16" height="10" rx="2" fill="none" stroke="#d29922" stroke-width="1.5"/>
+          <text x="774" y="686" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">Collector / Kafka</text>
+          <rect x="920" y="656" width="16" height="10" rx="2" fill="none" stroke="#bc8cff" stroke-width="1.5"/>
+          <text x="944" y="666" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">Trace Assembler</text>
+          <rect x="920" y="676" width="16" height="10" rx="2" fill="none" stroke="#39d353" stroke-width="1.5"/>
+          <text x="944" y="686" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">Cassandra / Redis</text>
+          <rect x="1110" y="656" width="16" height="10" rx="2" fill="none" stroke="#3fb950" stroke-width="1.5"/>
+          <text x="1134" y="666" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#8b949e">Graph Aggregator / TSDB</text>
+
+          <!-- ═══ SHARED INFRA FOOTER ═══ -->
+          <rect x="20" y="700" width="1360" height="205" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <text x="700" y="718" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="13" font-weight="700" fill="#8b949e" letter-spacing="1">SHARED INFRASTRUCTURE</text>
+
+          <text x="190" y="736" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="15" font-weight="700" fill="#bc8cff">Kafka</text>
+          <text x="190" y="752" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#6b7880">spans topic &middot; collector fan-in</text>
+          <text x="190" y="768" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#6b7880">partition by trace_id (co-locate spans)</text>
+          <text x="190" y="784" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#6b7880">acks=all &middot; 7-day retention &middot; replay</text>
+
+          <text x="530" y="736" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="15" font-weight="700" fill="#39d353">Cassandra</text>
+          <text x="530" y="752" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#6b7880">trace storage &middot; 7-day TTL</text>
+          <text x="530" y="768" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#6b7880">partition by trace_id &middot; RF=3 &middot; QUORUM reads</text>
+          <text x="530" y="784" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#6b7880">append-only writes</text>
+
+          <text x="870" y="736" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="15" font-weight="700" fill="#3fb950">TSDB</text>
+          <text x="870" y="752" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#6b7880">service graph metrics &middot; span metrics</text>
+          <text x="870" y="768" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#6b7880">aggregated by Graph Aggregator</text>
+          <text x="870" y="784" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#6b7880">p50/p95/p99 latency per service edge</text>
+
+          <text x="1210" y="736" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="15" font-weight="700" fill="#f85149">Redis</text>
+          <text x="1210" y="752" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#6b7880">response cache (60s TTL)</text>
+          <text x="1210" y="768" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#6b7880">trace lookup dedup (SET NX)</text>
+          <text x="1210" y="784" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#6b7880">cluster mode &middot; fails open if unavailable</text>
+
+          <line x1="30" y1="800" x2="1370" y2="800" stroke="#21262d" stroke-width="0.5"/>
+
+          <text x="190" y="813" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="530" y="813" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="870" y="813" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="1210" y="813" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="11" font-style="italic" fill="#556068">if down:</text>
+
+          <text x="190" y="829" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#c9a44a">collectors buffer spans in agent memory</text>
+          <text x="190" y="845" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#c9a44a">spans lost after buffer fills; replay on recovery</text>
+
+          <text x="530" y="829" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#c9a44a">RF=3 QUORUM: 1 node down is transparent</text>
+          <text x="530" y="845" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#c9a44a">quorum loss &rarr; UnavailableException; traces unavail</text>
+
+          <text x="870" y="829" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#c9a44a">service graph queries fail; trace lookup unaffected</text>
+          <text x="870" y="845" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#c9a44a">alerting on span metrics goes silent</text>
+
+          <text x="1210" y="829" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#c9a44a">all queries go direct to Cassandra / TSDB</text>
+          <text x="1210" y="845" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="12" fill="#c9a44a">cache stampede risk; higher p99 latency</text>
+        </svg>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- TECHNOLOGY DECISIONS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="tech">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Technology Decisions</h2>
+        <span class="time-badge">25&ndash;35 min</span>
+      </div>
+
+      <div class="card">
+        <h3>Component Decisions</h3>
+        <table>
+          <tr>
+            <th>Component</th>
+            <th>Choice</th>
+            <th>Why</th>
+            <th>Trade-off</th>
+          </tr>
+          <tr>
+            <td style="color:var(--pink);font-family:'SF Mono',Consolas,monospace;font-size:12px">Span transport</td>
+            <td>gRPC + protobuf</td>
+            <td>Compact binary; backpressure via gRPC flow control</td>
+            <td style="color:var(--muted)">Requires proto schema; not human-readable</td>
+          </tr>
+          <tr>
+            <td style="color:var(--pink);font-family:'SF Mono',Consolas,monospace;font-size:12px">Message broker</td>
+            <td>Kafka (256 partitions)</td>
+            <td>Sharding by trace_id ensures all spans for one trace go to the same assembler consumer group</td>
+            <td style="color:var(--muted)">Kafka consumers must be consistently hashed to match partition assignment</td>
+          </tr>
+          <tr>
+            <td style="color:var(--pink);font-family:'SF Mono',Consolas,monospace;font-size:12px">Assembly state</td>
+            <td>In-memory + Redis fallback</td>
+            <td>30s assembly window; consistent hashing routes spans to same pod</td>
+            <td style="color:var(--muted)">Pod restarts lose in-flight assembly state; Redis fallback for cross-pod span re-routing</td>
+          </tr>
+          <tr>
+            <td style="color:var(--pink);font-family:'SF Mono',Consolas,monospace;font-size:12px">Span store</td>
+            <td>Cassandra</td>
+            <td>Wide rows; O(1) lookup by (org_id, trace_id); TTL native</td>
+            <td style="color:var(--muted)">Large row (full trace blob) can hit Cassandra row size limit for traces &gt; 10MB</td>
+          </tr>
+          <tr>
+            <td style="color:var(--pink);font-family:'SF Mono',Consolas,monospace;font-size:12px">Service graph store</td>
+            <td>InfluxDB or Prometheus remote-write</td>
+            <td>Native time-series; PromQL for edge latency queries</td>
+            <td style="color:var(--muted)">Not designed for arbitrary label cardinality; limit to service+operation key</td>
+          </tr>
+          <tr>
+            <td style="color:var(--pink);font-family:'SF Mono',Consolas,monospace;font-size:12px">Sampler</td>
+            <td>In-process (agent) + server-side (assembler)</td>
+            <td>Two-tier reduces Kafka volume before assembly</td>
+            <td style="color:var(--muted)">Head sampling at agent is irrevocable; if wrong rate, lost traces</td>
+          </tr>
+          <tr>
+            <td style="color:var(--pink);font-family:'SF Mono',Consolas,monospace;font-size:12px">Query cache</td>
+            <td>Redis (30s TTL for service graph)</td>
+            <td>Eliminates repeated service-graph queries from dashboards</td>
+            <td style="color:var(--muted)">Trace lookup never cached (unique trace_id per request)</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- ZOOM: SAMPLING STRATEGY -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="zoom">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Zoom: Sampling Strategy</h2>
+        <span class="time-badge">35&ndash;50 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Three-Tier Sampling Model</h3>
+          <ul class="bullets">
+            <li><strong>Tier 1 &mdash; Head sampling (at agent):</strong> configurable % per service (e.g., 1% for high-traffic checkout, 100% for payment-service). Decision made when root span is created. All child spans inherit the decision via a <code>sampled</code> bit in the trace context header.</li>
+            <li><strong>Tier 2 &mdash; Error sampling (at assembler):</strong> even if head sampling dropped the trace, if any span in the assembled trace has status=ERROR, the trace is promoted and written to storage. This ensures 100% error traces are retained.</li>
+            <li><strong>Tier 3 &mdash; Rare resource sampling (at assembler):</strong> for novel resource names not seen in the past 5 minutes, accept 1-in-100 traces regardless of head sampling. This prevents complete blindness to infrequent but legitimate traffic patterns.</li>
+            <li><strong>Priority override:</strong> traces tagged <code>manual.keep=true</code> by the SDK are always kept. Useful for user-initiated transactions or synthetic canary requests.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Tail-Based Sampling (Why We Don't Default to It)</h3>
+          <ul class="bullets">
+            <li><strong>Tail sampling:</strong> hold all spans in memory until trace is complete; make sampling decision based on full trace (e.g., keep if duration &gt; p95).</li>
+            <li><strong>Problem:</strong> requires assembling 100% of traces before deciding. At 200k spans/sec, the assembler would hold 10k traces &times; 20 spans &times; 1KB = 200 MB of in-flight state per second. With 30s assembly window: 6 GB of state per assembler pod.</li>
+            <li><strong>Mitigation:</strong> Datadog uses a hybrid. Head sampling controls gross volume. Tail sampling runs only on the already-sampled subset (5% of traces). Full-corpus tail sampling is reserved for premium tiers with dedicated assembler capacity.</li>
+            <li><strong>When to recommend tail-only:</strong> low-volume, latency-critical systems (payment flows, medical records APIs) where you can afford to hold all spans and make smart decisions.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> Interviewers expect you to distinguish head vs. tail sampling by their stateful requirements. Head sampling is stateless at the decision point (flip a coin at trace creation). Tail sampling requires the complete trace &mdash; so you need either a single assembler node (doesn't scale) or a consistent-hash routing tier that guarantees all spans for a trace_id land on the same assembler. If you jump straight to tail sampling without acknowledging the statefulness problem, it signals you haven't thought through the distributed systems implications.
+      </div>
+
+      <div class="grid-2">
+        <div class="tradeoff-item">
+          <h4>Assembly Window</h4>
+          <p style="font-size:12px;color:var(--muted);margin-bottom:8px">30-second assembly timeout</p>
+          <p class="chose">Chose: Flush partial trace after 30s.</p>
+          <p class="gave">Gave up: Traces spanning &gt; 30s (rare but real: async jobs) are fragmented into multiple partial traces.</p>
+          <p class="when">When acceptable: Async jobs should emit their own top-level trace; 30s covers 99.9% of synchronous request chains.</p>
+        </div>
+        <div class="tradeoff-item">
+          <h4>Consistent Hashing for Assembler</h4>
+          <p style="font-size:12px;color:var(--muted);margin-bottom:8px">Kafka partition to assembler pod mapping</p>
+          <p class="chose">Chose: Static consistent hashing: trace_id % num_partitions &rarr; fixed pod.</p>
+          <p class="gave">Gave up: Pod scaling requires Kafka repartitioning; disruptive operation.</p>
+          <p class="when">When acceptable: Pre-provision 256 partitions to allow scaling to 256 pods without repartitioning for several years.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 5: HARDEN -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="harden">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 5: Harden</h2>
+        <span class="time-badge">50&ndash;55 min</span>
+      </div>
+
+      <div class="card">
+        <h3>Failure Mode Checklist</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Assembler pod crash</strong>
+              <span> &mdash; spans in-flight are lost. Kafka offset not committed; spans replay from Kafka on pod restart. 30s assembly state lost; those traces stored as partial. Acceptable: partial traces are better than lost traces.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Kafka partition imbalance</strong>
+              <span> &mdash; one high-traffic service floods one partition. Mitigated by: sub-partition by trace_id % 256 not by service; trace_id is uniformly distributed.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <div class="check-text">
+              <strong>Abnormally large trace</strong>
+              <span> &mdash; trace with &gt; 10,000 spans (runaway async job). Assembler enforces span count limit; excess spans dropped with a <code>truncated=true</code> flag on the trace. Alert on any trace exceeding 1,000 spans.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Duplicate span delivery</strong>
+              <span> &mdash; Kafka at-least-once delivers span twice. Assembler deduplicates by (trace_id, span_id) within the 30s assembly window. Cassandra write is idempotent (same row key overwrites cleanly).</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <div class="check-text">
+              <strong>Clock skew</strong>
+              <span> &mdash; spans arrive with future timestamps (agent clock drift). Assembler accepts spans up to 60s in the future; clamps timestamps to "received_at" with a <code>clock_skew=true</code> tag. Affects duration calculations but not trace visibility.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Sampler misconfiguration</strong>
+              <span> &mdash; head sample rate set to 0% accidentally. Error sampler is a separate code path and is not affected by the head sample rate configuration. Errors are always kept.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Cassandra hotspot</strong>
+              <span> &mdash; org_id with very high trace volume creates a hot partition. Mitigated by: sub-partitioning large orgs by (org_id, trace_id_prefix); the trace assembler shards writes accordingly.</span>
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Per-Org Throttling</h3>
+          <ul class="bullets">
+            <li>Agent-side: configurable max spans/sec per service. Default 1,000 spans/sec; max 100,000 spans/sec on enterprise tier.</li>
+            <li>Collector-side: token bucket per org_id. Excess spans are dropped with a counter increment (visible in org metrics).</li>
+            <li>Kafka-side: per-org partition group ensures one tenant's spike doesn't starve others.</li>
+            <li>Alert on org exceeding 80% of quota for &gt; 5 consecutive minutes.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Retroactive Sampling</h3>
+          <ul class="bullets">
+            <li>If a customer increases sample rate, historical traces cannot be retroactively kept (already dropped at agent).</li>
+            <li>If a customer decreases sample rate, new spans flow through the updated rate immediately.</li>
+            <li>Kafka 24h replay allows re-processing spans through a new sampling policy for the past 24 hours only.</li>
+            <li>Rate changes are propagated to agents via the remote-config API (poll every 30s).</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 6: WRAP -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="wrap">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 6: Wrap</h2>
+        <span class="time-badge">55&ndash;60 min</span>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <h3>What I'd Ship First</h3>
+          <ul class="bullets">
+            <li>SDK &rarr; Agent &rarr; Collector &rarr; Kafka pipeline. Raw spans to Kafka with no assembly.</li>
+            <li>Simple trace lookup: fetch all spans with a given trace_id from Kafka (within retention window) and return sorted.</li>
+            <li>100% error span retention. No head sampling yet; too risky to configure before knowing production traffic patterns.</li>
+            <li>Service graph from Kafka consumer (no assembler): count (from_service, to_service) pairs per minute.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>What I'd Add Next</h3>
+          <ul class="bullets">
+            <li>Head sampling with configurable per-service rates (once traffic patterns are known).</li>
+            <li>Trace assembler with consistent-hash routing and 30s assembly window.</li>
+            <li>Cassandra persistent storage replacing Kafka-based lookup.</li>
+            <li>Rare resource sampler for novel operation names.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Known Risks</h3>
+          <ul class="bullets">
+            <li>Assembler pod scaling requires repartitioning Kafka; must over-provision partitions (256) from day one.</li>
+            <li>Large traces (async jobs) produce abnormally wide Cassandra rows; need span count budget enforcement in the SDK.</li>
+            <li>Clock skew between services in different time zones or with NTP drift causes negative duration spans. Need server-side clamping.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> Close by naming the hardest operational problem: sampling configuration drift. Over time, teams lower their head sample rate to reduce cost, and eventually a critical service is at 0.01%. When an incident occurs, there are not enough traces to diagnose it. The fix is a minimum floor on error span retention (always 100%) combined with an automatic sample rate floor tied to error rate: if error rate &gt; 1%, head sample rate cannot drop below 10%. This is a policy decision, not a distributed systems problem &mdash; but it is the thing that actually causes production pain.
+      </div>
+    </section>
+
+  </main>
+
+  <nav>
+    <h2>Distributed Tracing</h2>
+    <a href="#frame" class="frame">Phase 1: Frame</a>
+    <a href="#est" class="est">Phase 2: Estimate</a>
+    <a href="#models" class="sketch">Data Models</a>
+    <a href="#sketch" class="sketch">Phase 3: Architecture</a>
+    <a href="#tech" class="sketch">Tech Decisions</a>
+    <a href="#zoom" class="zoom">Zoom: Sampling</a>
+    <a href="#harden" class="harden">Phase 5: Harden</a>
+    <a href="#wrap" class="wrap">Phase 6: Wrap</a>
+  </nav>
+
+</body>
+
+</html>

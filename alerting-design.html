@@ -1,0 +1,1683 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Alerting System Design — Staff Engineer Reference</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --blue: #58a6ff;
+      --green: #3fb950;
+      --orange: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+      --teal: #39d353;
+      --pink: #f778ba;
+      --c-frame: #3498db;
+      --c-est: #27ae60;
+      --c-sketch: #e67e22;
+      --c-zoom: #8e44ad;
+      --c-harden: #e74c3c;
+      --c-wrap: #16a085;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Helvetica, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      display: flex;
+    }
+
+    nav {
+      width: 220px;
+      min-width: 220px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 24px 0;
+      flex-shrink: 0;
+      order: 1;
+    }
+
+    nav h2 {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 0 20px 12px;
+    }
+
+    nav a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 20px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      border-right: 3px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+    }
+
+    nav a:hover {
+      color: var(--text);
+    }
+
+    nav a.frame {
+      border-right-color: var(--c-frame);
+      color: #7fbde8;
+    }
+
+    nav a.est {
+      border-right-color: var(--c-est);
+      color: #6ec47f;
+    }
+
+    nav a.sketch {
+      border-right-color: var(--c-sketch);
+      color: #d9a05a;
+    }
+
+    nav a.zoom {
+      border-right-color: var(--c-zoom);
+      color: #b07dd4;
+    }
+
+    nav a.harden {
+      border-right-color: var(--c-harden);
+      color: #e87c75;
+    }
+
+    nav a.wrap {
+      border-right-color: var(--c-wrap);
+      color: #4dbfa9;
+    }
+
+    main {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .page-header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 32px 48px 28px;
+    }
+
+    .page-header h1 {
+      font-size: 26px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .page-header p {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .header-meta {
+      display: flex;
+      gap: 16px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid;
+    }
+
+    .badge.scale {
+      color: var(--orange);
+      border-color: #5a4010;
+      background: #1f1a0e;
+    }
+
+    .badge.type {
+      color: var(--blue);
+      border-color: #0c2a4a;
+      background: #0d1e33;
+    }
+
+    .badge.time {
+      color: var(--green);
+      border-color: #0d3318;
+      background: #0c1f12;
+    }
+
+    .badge.warn {
+      color: var(--red);
+      border-color: #3a1010;
+      background: #1a0808;
+    }
+
+    section {
+      padding: 40px 48px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    section:last-child {
+      border-bottom: none;
+    }
+
+    .phase-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .phase-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .phase-label h2 {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .phase-label .time-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 22px;
+      margin-bottom: 16px;
+    }
+
+    .card h3 {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+    }
+
+    .scope-box {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.9;
+    }
+
+    .scope-in {
+      color: var(--green);
+    }
+
+    .scope-out {
+      color: var(--red);
+    }
+
+    .scope-key {
+      color: var(--muted);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    th {
+      background: #1c2128;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      padding: 9px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 9px 14px;
+      border-bottom: 1px solid #21262d;
+      vertical-align: top;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    td code {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--pink);
+    }
+
+    .code-block {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.7;
+      overflow-x: auto;
+      margin-bottom: 16px;
+      color: #c9d1d9;
+    }
+
+    .code-block .kw {
+      color: var(--purple);
+    }
+
+    .code-block .ty {
+      color: var(--blue);
+    }
+
+    .code-block .cm {
+      color: var(--muted);
+    }
+
+    .code-block .st {
+      color: var(--green);
+    }
+
+    .code-block .nm {
+      color: var(--orange);
+    }
+
+    ul.bullets {
+      list-style: none;
+      padding: 0;
+      margin-bottom: 16px;
+    }
+
+    ul.bullets li {
+      padding: 5px 0 5px 20px;
+      position: relative;
+      color: var(--text);
+    }
+
+    ul.bullets li::before {
+      content: "▸";
+      position: absolute;
+      left: 0;
+      color: var(--muted);
+    }
+
+    .callout {
+      border-radius: 6px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      border-left: 3px solid;
+      font-size: 13px;
+    }
+
+    .callout.staff {
+      background: #1a1430;
+      border-color: var(--purple);
+      color: #cbb8f5;
+    }
+
+    .callout.warn {
+      background: #1f1a0e;
+      border-color: var(--orange);
+      color: #e8c57a;
+    }
+
+    .callout.info {
+      background: #0d1e33;
+      border-color: var(--blue);
+      color: #8ec5f5;
+    }
+
+    .callout.risk {
+      background: #1e0d0d;
+      border-color: var(--red);
+      color: #f08080;
+    }
+
+    .callout strong {
+      font-weight: 700;
+    }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      text-align: center;
+    }
+
+    .metric-card .val {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--blue);
+      margin-bottom: 4px;
+    }
+
+    .metric-card .lbl {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    .metric-card .sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .tech-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 12px 0;
+      border-bottom: 1px solid #21262d;
+    }
+
+    .tech-row:last-child {
+      border-bottom: none;
+    }
+
+    .tech-name {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--pink);
+      min-width: 150px;
+      padding-top: 1px;
+    }
+
+    .tech-use {
+      color: var(--text);
+      font-size: 13px;
+      flex: 1;
+    }
+
+    .tech-tradeoff {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .checklist {
+      list-style: none;
+      padding: 0;
+    }
+
+    .checklist li {
+      display: flex;
+      gap: 10px;
+      padding: 6px 0;
+      border-bottom: 1px solid #21262d;
+      font-size: 13px;
+    }
+
+    .checklist li:last-child {
+      border-bottom: none;
+    }
+
+    .check-icon {
+      color: var(--green);
+      font-size: 14px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .check-icon.warn {
+      color: var(--orange);
+    }
+
+    .check-text {
+      flex: 1;
+    }
+
+    .check-text strong {
+      color: var(--text);
+    }
+
+    .check-text span {
+      color: var(--muted);
+    }
+
+    .tradeoff-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+    }
+
+    .tradeoff-item h4 {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .tradeoff-item .chose {
+      color: var(--green);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .gave {
+      color: var(--orange);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .when {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .diagram-wrap {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+
+    .schema-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: #0d1117;
+      border-radius: 4px;
+      border-left: 2px solid var(--border);
+    }
+
+    .tier-row {
+      display: flex;
+      gap: 0;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .tier-cell {
+      flex: 1;
+      padding: 14px 16px;
+      border-right: 1px solid var(--border);
+    }
+
+    .tier-cell:last-child {
+      border-right: none;
+    }
+
+    .tier-cell .tier-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 6px;
+    }
+
+    .tier-cell .tier-val {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .tier-cell .tier-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .tier-hot {
+      background: #1a1206;
+    }
+
+    .tier-warm {
+      background: #0d1e14;
+    }
+
+    .tier-cold {
+      background: #0d1520;
+    }
+
+    #frame .phase-dot {
+      background: var(--c-frame);
+    }
+
+    #frame .phase-label h2 {
+      color: #7fbde8;
+    }
+
+    #est .phase-dot {
+      background: var(--c-est);
+    }
+
+    #est .phase-label h2 {
+      color: #6ec47f;
+    }
+
+    #sketch .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #sketch .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #models .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #models .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #tech .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #tech .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #zoom .phase-dot {
+      background: var(--c-zoom);
+    }
+
+    #zoom .phase-label h2 {
+      color: #b07dd4;
+    }
+
+    #harden .phase-dot {
+      background: var(--c-harden);
+    }
+
+    #harden .phase-label h2 {
+      color: #e87c75;
+    }
+
+    #wrap .phase-dot {
+      background: var(--c-wrap);
+    }
+
+    #wrap .phase-label h2 {
+      color: #4dbfa9;
+    }
+
+    @media (max-width: 900px) {
+
+      .grid-2,
+      .grid-3,
+      .metrics-row {
+        grid-template-columns: 1fr;
+      }
+
+      nav {
+        display: none;
+      }
+
+      section {
+        padding: 28px 24px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <main>
+
+    <div class="page-header">
+      <h1>Alerting System Design</h1>
+      <p>Multi-condition monitor evaluation, threshold detection, and notification delivery at scale. Staff Engineer reference.</p>
+      <div class="header-meta">
+        <span class="badge scale">Distributed &middot; 100M evaluations/day</span>
+        <span class="badge type">Alerting Archetype</span>
+        <span class="badge time">60-minute interview</span>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 1: FRAME -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="frame">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 1: Frame</h2>
+        <span class="time-badge">0&ndash;5 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Clarifying Questions Asked</h3>
+          <ul class="bullets">
+            <li>What types of monitors need to be supported? <strong style="color:var(--blue)">&rarr; Threshold (metric &gt; X for Y minutes), anomaly (statistical baseline deviation), composite (A AND B), no-data (silence detection).</strong></li>
+            <li>What is the evaluation volume? <strong style="color:var(--blue)">&rarr; 1 million active monitors; each evaluated every 60 seconds = ~16,700 evaluations/sec.</strong></li>
+            <li>What is the notification latency target? <strong style="color:var(--blue)">&rarr; Alert fires within 60 seconds of the condition being met. Notification delivered within 5 additional seconds.</strong></li>
+            <li>How many notification channels? <strong style="color:var(--blue)">&rarr; Email, PagerDuty, Slack, webhook. Some monitors fan out to 100+ recipients.</strong></li>
+            <li>Multi-tenant? <strong style="color:var(--blue)">&rarr; Yes. 10,000 organizations. Monitors are org-scoped; no cross-org visibility.</strong></li>
+            <li>Can we have false positives / false negatives? <strong style="color:var(--blue)">&rarr; False positives (alert fires but condition not met) are acceptable if rare. False negatives (condition met but no alert) are not acceptable.</strong></li>
+            <li>Is notification deduplication required? <strong style="color:var(--blue)">&rarr; Yes. A monitor should not re-notify if it is already in ALERT state (unless muted or re-triggered).</strong></li>
+            <li>What happens if the evaluator falls behind? <strong style="color:var(--blue)">&rarr; If an evaluation is delayed &gt; 5 minutes, the monitor transitions to NO_DATA state and fires a no-data alert.</strong></li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Problem Statement + Scope</h3>
+          <div class="scope-box">
+            <div><span class="scope-key">Problem:</span> An alerting system to evaluate 1 million active monitors every 60 seconds against live metric data and deliver notifications within 5 seconds of condition being met.</div>
+            <br>
+            <div><span class="scope-in">&#10003; In scope:</span><br>
+              &nbsp;&nbsp;monitor evaluation engine<br>
+              &nbsp;&nbsp;alert state machine<br>
+              &nbsp;&nbsp;notification queue<br>
+              &nbsp;&nbsp;deduplication<br>
+              &nbsp;&nbsp;no-data detection<br>
+              &nbsp;&nbsp;alert muting<br>
+              &nbsp;&nbsp;flapping detection
+            </div>
+            <br>
+            <div><span class="scope-out">&#10007; Out of scope:</span><br>
+              &nbsp;&nbsp;metric ingestion pipeline (pre-existing)<br>
+              &nbsp;&nbsp;forecasting/ML-based alerting<br>
+              &nbsp;&nbsp;on-call rotation management<br>
+              &nbsp;&nbsp;runbook automation
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> Ask about the acceptable false-positive rate before any other question. Alerting SLAs are asymmetric: false negatives (missed alerts) are catastrophic; false positives (spurious alerts) erode trust over time. For a monitoring company, the right answer is: "I will accept brief evaluation lag over dropping evaluations, because a missed alert is worse than a delayed one." This frames your entire architecture &mdash; durability over raw throughput.
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 2: ESTIMATE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="est">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 2: Estimate</h2>
+        <span class="time-badge">5&ndash;10 min</span>
+      </div>
+
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="val">~16,700</div>
+          <div class="lbl">Evaluations/sec</div>
+          <div class="sub">1M monitors / 60s</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~50,000</div>
+          <div class="lbl">Peak evaluations/sec</div>
+          <div class="sub">burst during rollup windows</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~16,700</div>
+          <div class="lbl">Metric queries/sec</div>
+          <div class="sub">one metric window fetch per evaluation</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~50,000</div>
+          <div class="lbl">Notifications/day</div>
+          <div class="sub">avg 5% monitors in ALERT at any time</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Estimation Table</h3>
+        <table>
+          <tr>
+            <th>Layer</th>
+            <th>Scale</th>
+            <th>Technology</th>
+            <th>Shards / Partitions</th>
+            <th>Replicas</th>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--orange);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data in Transit</td>
+          </tr>
+          <tr>
+            <td>Notification queue</td>
+            <td style="color:var(--blue)">1.5M notifications/day &middot; ~17/sec</td>
+            <td><code>Kafka</code></td>
+            <td>total &divide; broker capacity (see ref table)</td>
+            <td>3</td>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--green);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest</td>
+          </tr>
+          <tr>
+            <td>Alert state</td>
+            <td style="color:var(--green)">200 MB (1M rows &times; 200 B)</td>
+            <td><code>Redis</code></td>
+            <td>1 node (200 MB trivially fits in RAM)</td>
+            <td>2</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Estimation Table</h3>
+          <table>
+            <tr>
+              <th>Parameter</th>
+              <th>Value</th>
+            </tr>
+            <tr>
+              <td>Active monitors</td>
+              <td style="color:var(--blue)">1,000,000</td>
+            </tr>
+            <tr>
+              <td>Evaluation interval</td>
+              <td>60 seconds</td>
+            </tr>
+            <tr>
+              <td>Evaluations/sec (avg)</td>
+              <td style="color:var(--blue)">16,700</td>
+            </tr>
+            <tr>
+              <td>Evaluations/sec (peak)</td>
+              <td style="color:var(--orange)">50,000 (rollup windows + new monitors)</td>
+            </tr>
+            <tr>
+              <td>Alert state rows (in storage)</td>
+              <td>1,000,000 (one per monitor)</td>
+            </tr>
+            <tr>
+              <td>State changes/day</td>
+              <td>~500,000 (50% of monitors change state at least once)</td>
+            </tr>
+            <tr>
+              <td>Notification fanout</td>
+              <td>avg 3 channels/monitor, max 100</td>
+            </tr>
+            <tr>
+              <td>Notifications/day</td>
+              <td style="color:var(--green)">~1.5M (500k state changes &times; 3 channels)</td>
+            </tr>
+          </table>
+        </div>
+
+        <div class="card">
+          <h3>Architectural Consequences</h3>
+          <ul class="bullets">
+            <li>16,700 evaluations/sec = reads from the metric store at the same rate; must be fast (&lt; 10ms per metric window fetch).</li>
+            <li>Evaluation is embarrassingly parallel: each monitor is independent. Horizontal worker pool is the natural design.</li>
+            <li>Alert state (1M rows) is small enough for Redis: 1M &times; 200B = 200 MB. State fits in memory.</li>
+            <li>Notification fan-out: 100 recipients &times; 1.5M notifications/day = 150M outbound calls. Must be async; notification service separate from evaluator.</li>
+            <li>Flapping detection: if a monitor transitions ALERT&rarr;OK&rarr;ALERT more than 3 times in 5 minutes, suppress further notifications (mark as flapping).</li>
+            <li>Sizing class: Distributed system (100k evaluations/sec at peak, TB-scale metric store). Horizontal evaluators, Redis state, Kafka notification queue.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Sizing Class</h3>
+        <table>
+          <tr><th>Result</th><th>Class</th><th>Implication</th></tr>
+          <tr>
+            <td style="color:var(--muted)">&lt; 1k QPS, &lt; 1 TB</td>
+            <td style="color:var(--green);font-weight:700">Single machine</td>
+            <td>One Postgres, one app server. Do not over-engineer.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">1k&ndash;100k QPS, 1&ndash;100 TB</td>
+            <td style="color:var(--orange);font-weight:700">Small cluster</td>
+            <td>Horizontal app tier, one primary DB + read replicas, basic caching.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">100k&ndash;1M QPS, 100 TB&ndash;1 PB</td>
+            <td style="color:var(--red);font-weight:700">Distributed system</td>
+            <td>Sharding, Kafka, CDN, purpose-built storage.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">&gt; 1M QPS, &gt; 1 PB</td>
+            <td style="color:var(--purple);font-weight:700">Fleet scale</td>
+            <td>Everything distributed, custom storage, multi-region.</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <strong>Key insight from estimation:</strong> Evaluation is a pure read workload against the metric store. 16,700 reads/sec is not extreme, but each read is a time-window aggregation (e.g., avg of last 5 minutes). Use pre-aggregated rollup tables in the metric store &mdash; avoid computing rollups at alert evaluation time.
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Infrastructure Reference: Capacity &amp; Throughput per Node</h3>
+        <table>
+          <tr>
+            <th>System</th>
+            <th>Node Storage</th>
+            <th>RAM per Node</th>
+            <th>Write Throughput</th>
+            <th>Read Throughput</th>
+            <th>Key Constraint</th>
+          </tr>
+          <tr>
+            <td><strong>Postgres</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>64&ndash;256 GB</td>
+            <td>1k&ndash;10k writes/sec (ACID + fsync)</td>
+            <td>10k&ndash;100k QPS (indexed)</td>
+            <td>Single writer; read scale via replicas; ~500 connections (use PgBouncer)</td>
+          </tr>
+          <tr>
+            <td><strong>Redis</strong></td>
+            <td>RAM only</td>
+            <td>32&ndash;128 GB usable</td>
+            <td>100k&ndash;500k ops/sec</td>
+            <td>500k&ndash;1M ops/sec</td>
+            <td>RAM is the hard ceiling; single-threaded command loop; Redis Cluster for horizontal scale</td>
+          </tr>
+          <tr>
+            <td><strong>Kafka</strong></td>
+            <td>1&ndash;8 TB disk</td>
+            <td>32&ndash;64 GB (page cache)</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>Partitions are the parallelism unit; max ~4k partitions/broker; throughput scales linearly with brokers</td>
+          </tr>
+          <tr>
+            <td><strong>Cassandra</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>32&ndash;64 GB</td>
+            <td>10k&ndash;100k writes/sec</td>
+            <td>5k&ndash;50k reads/sec</td>
+            <td>Optimized for writes (LSM); reads expensive if not partition-key-aligned; RF=3 typical</td>
+          </tr>
+          <tr>
+            <td><strong>TSDB</strong></td>
+            <td>1&ndash;8 TB SSD</td>
+            <td>32&ndash;128 GB</td>
+            <td>1M&ndash;10M samples/sec</td>
+            <td>100&ndash;1k queries/sec</td>
+            <td>Cardinality is the real limit; ~1 KB RAM per active series; Gorilla ~16 bytes/point</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- DATA MODELS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="models">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Data Models &amp; Schemas</h2>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <h3>Monitor Definition (Postgres)</h3>
+            <table>
+              <tr>
+                <th>Column</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>monitor_id</code></td>
+                <td>UUID</td>
+                <td>PRIMARY KEY</td>
+              </tr>
+              <tr>
+                <td><code>org_id</code></td>
+                <td>text</td>
+                <td>tenant; indexed; used for partition routing</td>
+              </tr>
+              <tr>
+                <td><code>name</code></td>
+                <td>text</td>
+                <td>human-readable label</td>
+              </tr>
+              <tr>
+                <td><code>type</code></td>
+                <td>enum</td>
+                <td>threshold, anomaly, composite, no_data</td>
+              </tr>
+              <tr>
+                <td><code>query</code></td>
+                <td>text</td>
+                <td>metric query expression (e.g., <code>avg:system.cpu.user{host:web-01} &gt; 90</code>)</td>
+              </tr>
+              <tr>
+                <td><code>condition</code></td>
+                <td>jsonb</td>
+                <td><code>{threshold: 90, comparator: "gt", evaluation_window_sec: 300}</code></td>
+              </tr>
+              <tr>
+                <td><code>notify_targets</code></td>
+                <td>jsonb[]</td>
+                <td><code>[{type: "slack", webhook_url: "..."}, {type: "pagerduty", key: "..."}]</code></td>
+              </tr>
+              <tr>
+                <td><code>muted_until</code></td>
+                <td>timestamptz</td>
+                <td>if set and now() &lt; muted_until, skip notifications</td>
+              </tr>
+              <tr>
+                <td><code>evaluation_interval_sec</code></td>
+                <td>int</td>
+                <td>DEFAULT 60</td>
+              </tr>
+              <tr>
+                <td><code>flapping_detection</code></td>
+                <td>bool</td>
+                <td>DEFAULT true</td>
+              </tr>
+              <tr>
+                <td><code>created_at, updated_at</code></td>
+                <td>timestamptz</td>
+                <td>&nbsp;</td>
+              </tr>
+            </table>
+            <div class="schema-note">Monitor definitions are write-rarely, read-frequently. After initial load into the evaluator's local cache, they are only re-fetched on change (via Postgres LISTEN/NOTIFY or CDC). Evaluators hold the full 1M monitor set in memory (~500 MB serialized).</div>
+          </div>
+
+          <div class="card">
+            <h3>Alert State (Redis)</h3>
+            <table>
+              <tr>
+                <th>Key / Field</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>alert:{org_id}:{monitor_id}</code></td>
+                <td>Redis hash</td>
+                <td>one hash per monitor</td>
+              </tr>
+              <tr>
+                <td><code>state</code></td>
+                <td>string</td>
+                <td>OK, ALERT, NO_DATA, MUTED, FLAPPING</td>
+              </tr>
+              <tr>
+                <td><code>last_evaluated_at</code></td>
+                <td>int64</td>
+                <td>Unix ms; used for no-data detection</td>
+              </tr>
+              <tr>
+                <td><code>alert_triggered_at</code></td>
+                <td>int64</td>
+                <td>when current ALERT began; used for recovery messages</td>
+              </tr>
+              <tr>
+                <td><code>last_notified_at</code></td>
+                <td>int64</td>
+                <td>used for deduplication (do not re-notify within 5 min)</td>
+              </tr>
+              <tr>
+                <td><code>consecutive_alerts</code></td>
+                <td>int</td>
+                <td>for flapping detection: resets on OK, increments on ALERT</td>
+              </tr>
+              <tr>
+                <td><code>flapping_window_count</code></td>
+                <td>int</td>
+                <td>ALERT&rarr;OK transitions in rolling 5-min window</td>
+              </tr>
+            </table>
+            <div class="schema-note">Redis hash per monitor keeps state reads and writes at O(1). Total memory: 1M monitors &times; 200B = 200 MB, well within a single Redis instance. State is rebuilt from Postgres if Redis flushes (Redis is a cache, Postgres is source of truth for monitor definitions and last-known state snapshot).</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <h3>Notification Event (Kafka Message)</h3>
+            <table>
+              <tr>
+                <th>Field</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>notification_id</code></td>
+                <td>UUID</td>
+                <td>deduplication key</td>
+              </tr>
+              <tr>
+                <td><code>org_id</code></td>
+                <td>text</td>
+                <td>tenant</td>
+              </tr>
+              <tr>
+                <td><code>monitor_id</code></td>
+                <td>UUID</td>
+                <td>which monitor triggered</td>
+              </tr>
+              <tr>
+                <td><code>alert_state</code></td>
+                <td>string</td>
+                <td>ALERT, OK, NO_DATA</td>
+              </tr>
+              <tr>
+                <td><code>triggered_at</code></td>
+                <td>int64</td>
+                <td>Unix ms</td>
+              </tr>
+              <tr>
+                <td><code>condition_met_value</code></td>
+                <td>float64</td>
+                <td>the actual metric value that triggered</td>
+              </tr>
+              <tr>
+                <td><code>threshold</code></td>
+                <td>float64</td>
+                <td>the configured threshold</td>
+              </tr>
+              <tr>
+                <td><code>targets</code></td>
+                <td>[]NotifyTarget</td>
+                <td>resolved list (from monitor definition at time of firing)</td>
+              </tr>
+              <tr>
+                <td><code>dedup_key</code></td>
+                <td>string</td>
+                <td>hash of (monitor_id, alert_state, hour_bucket) for deduplication at delivery</td>
+              </tr>
+            </table>
+            <div class="schema-note">Kafka topic <code>notifications</code> with 64 partitions, keyed by org_id. Notification sender consumes from this topic; idempotency is enforced by checking dedup_key against a Redis set before delivery.</div>
+          </div>
+
+          <div class="card">
+            <h3>Evaluation Schedule (Redis Sorted Set)</h3>
+            <table>
+              <tr>
+                <th>Field</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>monitor_id</code></td>
+                <td>UUID</td>
+                <td>which monitor to evaluate</td>
+              </tr>
+              <tr>
+                <td><code>next_eval_at</code></td>
+                <td>int64</td>
+                <td>Unix ms; when this evaluation is due</td>
+              </tr>
+              <tr>
+                <td><code>org_id</code></td>
+                <td>text</td>
+                <td>for routing to the correct evaluator partition</td>
+              </tr>
+              <tr>
+                <td><code>priority</code></td>
+                <td>int</td>
+                <td>0=normal, 1=high (error-rate monitors get higher priority)</td>
+              </tr>
+            </table>
+            <div class="schema-note">Evaluation schedule implemented as a Redis sorted set: <code>ZADD schedule {next_eval_at} {monitor_id}</code>. Evaluator workers poll with <code>ZRANGEBYSCORE schedule 0 {now}</code> every 100ms and process the batch. After evaluation, re-insert with next_eval_at = now + interval_sec.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 3: ARCHITECTURE / SKETCH -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="sketch">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 3: Architecture</h2>
+        <span class="time-badge">10&ndash;25 min</span>
+      </div>
+
+      <div class="diagram-wrap">
+        <svg viewBox="0 0 1400 930" width="100%" style="min-width:960px;display:block" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="ah" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#8b949e"/>
+            </marker>
+            <marker id="ah-red" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#f85149"/>
+            </marker>
+            <marker id="ah-green" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#3fb950"/>
+            </marker>
+          </defs>
+
+          <!-- Panel backgrounds -->
+          <rect x="10" y="10" width="450" height="700" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <rect x="475" y="10" width="430" height="700" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <rect x="920" y="10" width="470" height="700" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+
+          <!-- Panel labels -->
+          <text x="235" y="38" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="700" letter-spacing="1.5" text-transform="uppercase" fill="#8b949e">SCHEDULE &amp; EVALUATE</text>
+          <text x="690" y="38" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="700" letter-spacing="1.5" fill="#8b949e">STATE MACHINE</text>
+          <text x="1155" y="38" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="700" letter-spacing="1.5" fill="#8b949e">NOTIFY</text>
+
+          <!-- === LEFT PANEL: SCHEDULE / EVALUATE === -->
+
+          <!-- Monitor Config Store (Postgres) -->
+          <rect x="60" y="55" width="340" height="72" rx="6" fill="#0d1e33" stroke="#58a6ff" stroke-width="1.5"/>
+          <text x="230" y="80" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#58a6ff">Monitor Config Store (Postgres)</text>
+          <text x="230" y="100" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">1M monitor definitions</text>
+          <text x="230" y="116" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">CDC &#8594; evaluator cache</text>
+
+          <!-- Arrow down -->
+          <line x1="230" y1="127" x2="230" y2="158" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ah)"/>
+
+          <!-- Evaluation Schedule (Redis ZSET) -->
+          <rect x="60" y="160" width="340" height="72" rx="6" fill="#1f1a0e" stroke="#d29922" stroke-width="1.5"/>
+          <text x="230" y="185" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#d29922">Evaluation Schedule (Redis ZSET)</text>
+          <text x="230" y="205" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">ZADD next_eval_at per monitor</text>
+          <text x="230" y="221" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">100ms poll cycle</text>
+
+          <!-- Arrow down -->
+          <line x1="230" y1="232" x2="230" y2="263" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ah)"/>
+
+          <!-- Evaluator Worker Pool -->
+          <rect x="60" y="265" width="340" height="88" rx="6" fill="#1a1230" stroke="#bc8cff" stroke-width="1.5"/>
+          <text x="230" y="290" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#bc8cff">Evaluator Worker Pool</text>
+          <text x="230" y="310" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">stateless; 100 pods</text>
+          <text x="230" y="326" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">polls ZSET, fetches metric window</text>
+          <text x="230" y="342" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">evaluates condition</text>
+
+          <!-- Arrow left to Metric Store -->
+          <line x1="60" y1="309" x2="28" y2="309" stroke="#8b949e" stroke-width="1.5"/>
+          <line x1="28" y1="309" x2="28" y2="440" stroke="#8b949e" stroke-width="1.5"/>
+          <line x1="28" y1="440" x2="58" y2="440" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ah)"/>
+
+          <!-- Metric Store (left side) -->
+          <rect x="60" y="400" width="340" height="72" rx="6" fill="#0d2418" stroke="#39d353" stroke-width="1.5"/>
+          <text x="230" y="425" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#39d353">Metric Store (pre-aggregated rollups)</text>
+          <text x="230" y="445" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">pre-aggregated rollup tables</text>
+          <text x="230" y="461" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">10ms p99 read latency</text>
+
+          <!-- Arrow down from Evaluator to DLQ -->
+          <line x1="230" y1="353" x2="230" y2="510" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#ah-red)"/>
+
+          <!-- Dead Letter Queue -->
+          <rect x="60" y="512" width="340" height="72" rx="6" fill="#1e0d0d" stroke="#f85149" stroke-width="1.5"/>
+          <text x="230" y="537" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#f85149">Dead Letter Queue (Kafka)</text>
+          <text x="230" y="557" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">evaluation errors; retried with backoff</text>
+          <text x="230" y="573" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">alert on DLQ depth &gt; 100</text>
+
+          <!-- Arrow right from Evaluator to State Machine (center panel) -->
+          <line x1="400" y1="309" x2="474" y2="309" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ah)"/>
+
+          <!-- === CENTER PANEL: STATE MACHINE === -->
+
+          <!-- Current State Reader -->
+          <rect x="510" y="160" width="360" height="60" rx="6" fill="#1a1230" stroke="#bc8cff" stroke-width="1.5"/>
+          <text x="690" y="186" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#bc8cff">Current State Reader (Redis)</text>
+          <text x="690" y="206" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">HGETALL alert:{org_id}:{monitor_id}</text>
+
+          <!-- Arrow from Evaluator to State Reader -->
+          <line x1="474" y1="309" x2="474" y2="190" stroke="#8b949e" stroke-width="1.5"/>
+          <line x1="474" y1="190" x2="509" y2="190" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ah)"/>
+
+          <!-- Arrow down to State Transition Logic -->
+          <line x1="690" y1="220" x2="690" y2="258" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ah)"/>
+
+          <!-- State Transition Logic -->
+          <rect x="510" y="260" width="360" height="180" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+          <text x="690" y="284" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#e6edf3">State Transition Logic</text>
+
+          <rect x="525" y="292" width="330" height="26" rx="4" fill="#0d2418"/>
+          <text x="690" y="309" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#3fb950">OK &#8594; ALERT (condition met N of M evals)</text>
+
+          <rect x="525" y="323" width="330" height="26" rx="4" fill="#1a1206"/>
+          <text x="690" y="340" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#d29922">ALERT &#8594; OK (condition no longer met)</text>
+
+          <rect x="525" y="354" width="330" height="26" rx="4" fill="#0d1e33"/>
+          <text x="690" y="371" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#58a6ff">any &#8594; NO_DATA (no metric &gt; 5 min)</text>
+
+          <rect x="525" y="385" width="330" height="26" rx="4" fill="#1a1430"/>
+          <text x="690" y="402" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#bc8cff">ALERT &#8594; FLAPPING (3+ transitions/5 min)</text>
+
+          <!-- Arrow down to State Writer -->
+          <line x1="690" y1="440" x2="690" y2="478" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ah)"/>
+
+          <!-- State Writer (Redis) -->
+          <rect x="510" y="480" width="360" height="60" rx="6" fill="#1a1230" stroke="#bc8cff" stroke-width="1.5"/>
+          <text x="690" y="506" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#bc8cff">State Writer (Redis)</text>
+          <text x="690" y="526" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">HMSET alert:{org}:{monitor} state ALERT ...</text>
+
+          <!-- Arrow right from State Writer to Notification Queue -->
+          <line x1="870" y1="510" x2="918" y2="510" stroke="#3fb950" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#ah-green)"/>
+          <text x="893" y="500" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" fill="#3fb950">if state changed</text>
+
+          <!-- === RIGHT PANEL: NOTIFY === -->
+
+          <!-- Notification Queue (Kafka) -->
+          <rect x="950" y="160" width="400" height="72" rx="6" fill="#1f1a0e" stroke="#d29922" stroke-width="1.5"/>
+          <text x="1150" y="185" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#d29922">Notification Queue (Kafka)</text>
+          <text x="1150" y="205" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">64 partitions; keyed by org_id</text>
+          <text x="1150" y="221" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">durable; replayable; 24h retention</text>
+
+          <!-- Arrow: State Writer up to Kafka -->
+          <line x1="918" y1="510" x2="918" y2="196" stroke="#3fb950" stroke-width="1.5" stroke-dasharray="5,3"/>
+          <line x1="918" y1="196" x2="949" y2="196" stroke="#3fb950" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#ah-green)"/>
+
+          <!-- Arrow down to Notification Sender -->
+          <line x1="1150" y1="232" x2="1150" y2="268" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ah)"/>
+
+          <!-- Notification Sender -->
+          <rect x="950" y="270" width="400" height="88" rx="6" fill="#0d1e33" stroke="#58a6ff" stroke-width="1.5"/>
+          <text x="1150" y="295" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#58a6ff">Notification Sender</text>
+          <text x="1150" y="315" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">reads from Kafka</text>
+          <text x="1150" y="331" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">deduplicates via Redis dedup_key set</text>
+          <text x="1150" y="347" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">fans out to targets</text>
+
+          <!-- Arrow down to channels -->
+          <line x1="1100" y1="358" x2="1060" y2="420" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ah)"/>
+          <line x1="1200" y1="358" x2="1240" y2="420" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ah)"/>
+
+          <!-- Slack/PagerDuty/Email -->
+          <rect x="950" y="422" width="170" height="60" rx="6" fill="#0d2418" stroke="#39d353" stroke-width="1.5"/>
+          <text x="1035" y="448" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#39d353">Slack / PagerDuty</text>
+          <text x="1035" y="466" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">/ Email</text>
+
+          <!-- Webhook Delivery -->
+          <rect x="1230" y="422" width="130" height="60" rx="6" fill="#0d2418" stroke="#39d353" stroke-width="1.5"/>
+          <text x="1295" y="448" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#39d353">Webhook</text>
+          <text x="1295" y="466" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">Delivery</text>
+
+          <!-- Arrow down to Delivery Receipt -->
+          <line x1="1150" y1="482" x2="1150" y2="550" stroke="#8b949e" stroke-width="1.5" marker-end="url(#ah)"/>
+          <line x1="1035" y1="482" x2="1035" y2="516" stroke="#8b949e" stroke-width="1.5"/>
+          <line x1="1035" y1="516" x2="1108" y2="552" stroke="#8b949e" stroke-width="1.5"/>
+          <line x1="1295" y1="482" x2="1295" y2="516" stroke="#8b949e" stroke-width="1.5"/>
+          <line x1="1295" y1="516" x2="1192" y2="552" stroke="#8b949e" stroke-width="1.5"/>
+
+          <!-- Delivery Receipt -->
+          <rect x="950" y="553" width="400" height="72" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+          <text x="1150" y="578" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#e6edf3">Delivery Receipt (Postgres)</text>
+          <text x="1150" y="598" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">persists delivery status</text>
+          <text x="1150" y="614" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#8b949e">powers alert timeline in UI</text>
+
+          <!-- Panel separator lines -->
+          <line x1="462" y1="20" x2="462" y2="700" stroke="#30363d" stroke-width="1" stroke-dasharray="4,4"/>
+          <line x1="908" y1="20" x2="908" y2="700" stroke="#30363d" stroke-width="1" stroke-dasharray="4,4"/>
+
+          <!-- ═══ SHARED INFRA FOOTER ═══ -->
+          <rect x="20" y="715" width="1360" height="205" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <text x="700" y="733" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#8b949e" letter-spacing="1">SHARED INFRASTRUCTURE</text>
+
+          <text x="190" y="751" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#3fb950">Postgres</text>
+          <text x="190" y="767" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">monitor configs &amp; delivery receipts</text>
+          <text x="190" y="783" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">ACID &middot; read replica for eval reads</text>
+          <text x="190" y="799" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">org configs &amp; alert history</text>
+
+          <text x="530" y="751" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#f85149">Redis</text>
+          <text x="530" y="767" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">eval schedule (ZSET scored by next_eval_ts)</text>
+          <text x="530" y="783" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">current state (OK / ALERT / FLAPPING)</text>
+          <text x="530" y="799" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">SET NX for notification dedup</text>
+
+          <text x="870" y="751" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#bc8cff">Kafka</text>
+          <text x="870" y="767" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">dead-letter topic &middot; notification topic</text>
+          <text x="870" y="783" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">acks=all &middot; 7-day retention &middot; replay</text>
+          <text x="870" y="799" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">async decoupling of eval &rarr; send</text>
+
+          <text x="1210" y="751" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="700" fill="#39d353">TSDB</text>
+          <text x="1210" y="767" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">pre-aggregated rollup data</text>
+          <text x="1210" y="783" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">SSD hot tier &middot; 3&times; replicas across AZs</text>
+          <text x="1210" y="799" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#6b7880">cold S3 for queries &gt; 7 days</text>
+
+          <line x1="30" y1="815" x2="1370" y2="815" stroke="#21262d" stroke-width="0.5"/>
+
+          <text x="190" y="828" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="530" y="828" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="870" y="828" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="1210" y="828" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-style="italic" fill="#556068">if down:</text>
+
+          <text x="190" y="844" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#c9a44a">new monitor creation blocks</text>
+          <text x="190" y="860" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#c9a44a">eval runs on cached config; receipts lost</text>
+
+          <text x="530" y="844" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#c9a44a">eval schedule unreadable; evaluations pause</text>
+          <text x="530" y="860" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#c9a44a">dup notif risk (SET NX dedup keys gone)</text>
+
+          <text x="870" y="844" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#c9a44a">notifs lost; producers exhaust buffer then 503</text>
+          <text x="870" y="860" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#c9a44a">eval continues; replay from topic on recovery</text>
+
+          <text x="1210" y="844" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#c9a44a">evaluators get no metric data &rarr; NO_DATA</text>
+          <text x="1210" y="860" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" fill="#c9a44a">all monitors go silent; alerting blind</text>
+        </svg>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- TECHNOLOGY DECISIONS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="tech">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Technology Decisions</h2>
+        <span class="time-badge">25&ndash;35 min</span>
+      </div>
+
+      <div class="card">
+        <h3>Component Decision Matrix</h3>
+        <table>
+          <tr>
+            <th>Component</th>
+            <th>Choice</th>
+            <th>Why</th>
+            <th>Trade-off</th>
+          </tr>
+          <tr>
+            <td><strong>Evaluation schedule</strong></td>
+            <td><code>Redis ZSET</code></td>
+            <td>O(log n) insert + range query; 1M entries = 100ms poll cycle with &lt; 1ms latency</td>
+            <td style="color:var(--orange)">Redis is single-threaded; shard ZSET if monitors exceed 10M</td>
+          </tr>
+          <tr>
+            <td><strong>Alert state store</strong></td>
+            <td><code>Redis hash per monitor</code></td>
+            <td>O(1) read/write; 200 MB fits in RAM; TTL for deleted monitors</td>
+            <td style="color:var(--orange)">Redis is ephemeral; must periodically snapshot state to Postgres for durability</td>
+          </tr>
+          <tr>
+            <td><strong>Evaluator workers</strong></td>
+            <td><code>Stateless pods</code></td>
+            <td>Horizontal scale to match evaluation rate; Kubernetes HPA on evaluation lag metric</td>
+            <td style="color:var(--orange)">Statelessness requires re-fetching monitor config on each evaluation unless cached</td>
+          </tr>
+          <tr>
+            <td><strong>Monitor config cache</strong></td>
+            <td><code>In-process cache + CDC</code></td>
+            <td>Eliminates Postgres reads on hot path; 500 MB per pod for 1M monitors</td>
+            <td style="color:var(--orange)">Cache invalidation on monitor update must propagate to all pods within 30s</td>
+          </tr>
+          <tr>
+            <td><strong>Notification queue</strong></td>
+            <td><code>Kafka (64 partitions)</code></td>
+            <td>Durable; replayable; handles fan-out spikes</td>
+            <td style="color:var(--orange)">Adds ~100ms delivery latency vs direct call; acceptable given 5s delivery SLO</td>
+          </tr>
+          <tr>
+            <td><strong>Metric fetch</strong></td>
+            <td><code>Pre-aggregated rollup tables</code></td>
+            <td>Evaluation-time rollup would be too expensive at 16,700 QPS</td>
+            <td style="color:var(--orange)">Rollup lag (up to 60s) means threshold evaluation can be up to 60s behind real-time data</td>
+          </tr>
+          <tr>
+            <td><strong>Deduplication</strong></td>
+            <td><code>Redis set (dedup_key + 1h TTL)</code></td>
+            <td>Prevents re-notification for the same alert state within 1 hour</td>
+            <td style="color:var(--orange)">TTL choice is a business policy; too short = spam; too long = missed re-notifications after brief recovery</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- ZOOM: ALERT STATE MACHINE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="zoom">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Zoom: Alert State Machine</h2>
+        <span class="time-badge">35&ndash;50 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>State Definitions</h3>
+          <ul class="bullets">
+            <li><strong style="color:var(--green)">OK:</strong> condition not currently met. No notification.</li>
+            <li><strong style="color:var(--red)">ALERT:</strong> condition met for the configured consecutive evaluation count (e.g., 3 of the last 5 evaluations). Notification fired once on ALERT transition.</li>
+            <li><strong style="color:var(--blue)">NO_DATA:</strong> no metric data received for this monitor's query for &gt; 5 minutes. Treated as a distinct state (configurable: treat as OK or as ALERT).</li>
+            <li><strong style="color:var(--muted)">MUTED:</strong> monitor is manually muted until a timestamp. Evaluations continue; state transitions are recorded; notifications are suppressed.</li>
+            <li><strong style="color:var(--purple)">FLAPPING:</strong> monitor transitions between ALERT and OK more than 3 times in a 5-minute window. Notifications suppressed until state stabilizes. A "flapping" notification is sent once.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Transition Rules</h3>
+          <ul class="bullets">
+            <li><strong>OK &rarr; ALERT:</strong> condition is met in N of the last M evaluations (configurable; default N=3 M=5). Fires: ALERT notification.</li>
+            <li><strong>ALERT &rarr; OK:</strong> condition not met for N consecutive evaluations. Fires: RECOVERY notification.</li>
+            <li><strong>any &rarr; NO_DATA:</strong> <code>last_evaluated_at &gt; now - 5min</code> and no data returned from metric store. Fires: NO_DATA notification (if configured).</li>
+            <li><strong>ALERT &rarr; FLAPPING:</strong> consecutive_alerts transitions &ge; 3 in 5-min window. Fires: FLAPPING notification once. Suppresses further ALERT/RECOVERY notifications until window resets.</li>
+            <li><strong>MUTED &rarr; any:</strong> mute expires (muted_until &lt; now()). Normal evaluation resumes; first matching transition fires notification.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal &mdash; flapping detection:</strong> Interviewers will probe the flapping detection design. The naive implementation (count ALERT&rarr;OK transitions in a fixed window) has a subtle bug: the window is evaluated per-notification, not per-evaluation. A monitor that flaps at 00:00, 00:01, 00:02 is detected. A monitor that flaps at 00:00, 00:03, 00:06 &mdash; just outside the window &mdash; fires three separate notifications. The robust fix: use a sliding window counter in Redis with EXPIRE, not a fixed timestamp comparison. Mention this explicitly.
+      </div>
+
+      <div class="grid-2">
+        <div class="tradeoff-item">
+          <h4>Evaluation Consistency &mdash; M-of-N evaluation window</h4>
+          <div class="chose">Chose: 3-of-5 consecutive evaluation rule</div>
+          <div class="gave">Gave up: Alert can lag up to 5 evaluation intervals (5 min at 60s interval) before firing</div>
+          <div class="when">Reduces false positives from transient metric spikes. Configurable: for critical monitors, set N=1 for immediate alerting.</div>
+        </div>
+        <div class="tradeoff-item">
+          <h4>No-data vs. Stale Data &mdash; NO_DATA state detection</h4>
+          <div class="chose">Chose: 5-minute no-data window &rarr; dedicated NO_DATA state</div>
+          <div class="gave">Gave up: 5 minutes of silence before alert; cannot distinguish "no data" from "evaluator lag"</div>
+          <div class="when">Metric store must report "no data" explicitly (empty result &ne; value=0). Evaluator must handle this case separately.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 5: HARDEN -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="harden">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 5: Harden</h2>
+        <span class="time-badge">50&ndash;55 min</span>
+      </div>
+
+      <div class="card">
+        <h3>Failure Mode Checklist</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Evaluator pod crash mid-evaluation</strong>
+              <span> &mdash; evaluation is stateless; schedule entry was already read from Redis ZSET. The entry is re-inserted into the ZSET with next_eval_at = now + interval on the next evaluator poll. Maximum delay: one evaluation interval.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Redis flush</strong>
+              <span> &mdash; alert state is lost. Evaluators rebuild state from Postgres (periodic state snapshots every 5 minutes). Any alert transitions in the gap are replayed. At most 5 minutes of state history lost; within acceptable bounds for a 60s evaluation window.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <div class="check-text">
+              <strong>Metric store unavailability</strong>
+              <span> &mdash; metric read fails. Evaluator treats as NO_DATA event. Monitor transitions to NO_DATA after 5 consecutive failed reads. Alert: "metric store degraded; N monitors in NO_DATA state." Do not silently skip evaluations.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <div class="check-text">
+              <strong>Notification sender backlog</strong>
+              <span> &mdash; Kafka notification topic lags. Notifications are delayed but not dropped (Kafka persists up to 24 hours). Alert on notification lag &gt; 60 seconds. For high-priority monitors (PD/on-call), use a dedicated high-priority Kafka topic.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Fan-out storm</strong>
+              <span> &mdash; a widespread incident triggers 500k monitors simultaneously. Each fires a notification with avg 3 targets = 1.5M outbound calls in seconds. Rate-limit outbound calls per target (e.g., Slack webhook: 10 req/s). Queue excess in Kafka; deliver within SLO.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Duplicate notification on evaluator restart</strong>
+              <span> &mdash; evaluator re-evaluates last evaluation window; condition still met; fires ALERT again. Deduplication key = hash(monitor_id, alert_state, hour_bucket). Redis dedup set prevents duplicate delivery within the hour.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <div class="check-text">
+              <strong>Evaluator evaluation lag</strong>
+              <span> &mdash; ZSET poll falls behind; evaluations queue up; some monitors skipped. Alert on ZSET depth &gt; 10,000 entries at next poll time. Scale evaluator worker pods horizontally. Pre-provision HPA trigger at ZSET depth &gt; 1,000.</span>
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Evaluation Lag SLO</h3>
+          <ul class="bullets">
+            <li>SLO: 99.9% of monitors evaluated within 2&times; their configured interval.</li>
+            <li>Metric: <code>evaluation_lag_seconds = eval_completed_at - next_eval_at</code>. Alert on p99 &gt; 30s.</li>
+            <li>Safeguard: evaluator workers self-report evaluation lag; HPA scales up when p90 lag &gt; 10s.</li>
+            <li>Scheduled monitors with <code>priority=high</code> get dedicated evaluator threads and are never delayed by normal-priority backlog.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Notification Delivery SLO</h3>
+          <ul class="bullets">
+            <li>SLO: 99.9% of notifications delivered within 30 seconds of state transition.</li>
+            <li>Metric: <code>notification_delivery_latency = delivery_receipt_at - triggered_at</code>.</li>
+            <li>Failed deliveries (webhook timeout, Slack rate limit): retry with exponential backoff (1s, 2s, 4s, max 5 retries). After 5 failures, mark as <code>delivery_failed</code> and page the Datadog on-call.</li>
+            <li>Per-target rate limits enforced in the notification sender; overflow buffered in Kafka, not dropped.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 6: WRAP -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="wrap">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 6: Wrap</h2>
+        <span class="time-badge">55&ndash;60 min</span>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <h3>What I'd Ship First</h3>
+          <ul class="bullets">
+            <li>Evaluation worker that reads from Redis ZSET and evaluates threshold monitors.</li>
+            <li>Alert state in Redis with basic OK/ALERT/NO_DATA states. No flapping detection yet.</li>
+            <li>Notification delivery via Kafka &rarr; Slack webhook. Email and PagerDuty as follow-on integrations.</li>
+            <li>Deduplication by dedup_key (hour-bucket granularity).</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>What I'd Add Next</h3>
+          <ul class="bullets">
+            <li>M-of-N consecutive evaluation window (vs. simple threshold).</li>
+            <li>Flapping detection with sliding window counter.</li>
+            <li>Anomaly detection monitors (statistical baseline + 3&sigma; threshold).</li>
+            <li>Composite monitors (logical AND/OR of multiple monitors).</li>
+            <li>Muting API and scheduled maintenance windows.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Known Risks</h3>
+          <ul class="bullets">
+            <li>Redis ZSET is a single-writer bottleneck at &gt; 10M monitors; need to shard ZSET by org_id prefix if scale increases.</li>
+            <li>Metric store read latency (10ms p99) assumes warm cache; cold queries on historical ranges take 100ms+. Add a dedicated evaluation-time read cache.</li>
+            <li>Composite monitors (A AND B) require cross-monitor state joins; Redis alone is insufficient; need a small state machine service.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal &mdash; closing trade-off:</strong> End with the reliability trade-off that matters most: evaluation lag vs. alert precision. If the evaluator is slow, monitors fire late. If the metric rollup is stale, monitors fire on outdated data. Both result in delayed alerts. The mitigation is the same: decouple the evaluation window from the evaluation clock. The monitor says "evaluate avg of last 5 minutes" &mdash; not "evaluate the last 5 evaluations." As long as the metric store has fresh data, evaluation delay of 30 seconds does not change the result. This is a subtle but important distinction that demonstrates production-ops depth.
+      </div>
+    </section>
+
+  </main>
+
+  <nav>
+    <h2>Alerting System</h2>
+    <a href="#frame" class="frame">Frame</a>
+    <a href="#est" class="est">Estimate</a>
+    <a href="#models" class="sketch">Data Models</a>
+    <a href="#sketch" class="sketch">Architecture</a>
+    <a href="#tech" class="sketch">Tech Decisions</a>
+    <a href="#zoom" class="zoom">State Machine</a>
+    <a href="#harden" class="harden">Harden</a>
+    <a href="#wrap" class="wrap">Wrap</a>
+  </nav>
+
+</body>
+
+</html>

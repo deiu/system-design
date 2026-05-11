@@ -1,0 +1,1759 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Data Retention &amp; Rollup Design — Staff Engineer Reference</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --blue: #58a6ff;
+      --green: #3fb950;
+      --orange: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+      --teal: #39d353;
+      --pink: #f778ba;
+      --c-frame: #3498db;
+      --c-est: #27ae60;
+      --c-sketch: #e67e22;
+      --c-zoom: #8e44ad;
+      --c-harden: #e74c3c;
+      --c-wrap: #16a085;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Helvetica, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      display: flex;
+    }
+
+    nav {
+      width: 220px;
+      min-width: 220px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 24px 0;
+      flex-shrink: 0;
+      order: 1;
+    }
+
+    nav h2 {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 0 20px 12px;
+    }
+
+    nav a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 20px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      border-right: 3px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+    }
+
+    nav a:hover {
+      color: var(--text);
+    }
+
+    nav a.frame {
+      border-right-color: var(--c-frame);
+      color: #7fbde8;
+    }
+
+    nav a.est {
+      border-right-color: var(--c-est);
+      color: #6ec47f;
+    }
+
+    nav a.sketch {
+      border-right-color: var(--c-sketch);
+      color: #d9a05a;
+    }
+
+    nav a.zoom {
+      border-right-color: var(--c-zoom);
+      color: #b07dd4;
+    }
+
+    nav a.harden {
+      border-right-color: var(--c-harden);
+      color: #e87c75;
+    }
+
+    nav a.wrap {
+      border-right-color: var(--c-wrap);
+      color: #4dbfa9;
+    }
+
+    main {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .page-header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 32px 48px 28px;
+    }
+
+    .page-header h1 {
+      font-size: 26px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .page-header p {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .header-meta {
+      display: flex;
+      gap: 16px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid;
+    }
+
+    .badge.scale {
+      color: var(--orange);
+      border-color: #5a4010;
+      background: #1f1a0e;
+    }
+
+    .badge.type {
+      color: var(--blue);
+      border-color: #0c2a4a;
+      background: #0d1e33;
+    }
+
+    .badge.time {
+      color: var(--green);
+      border-color: #0d3318;
+      background: #0c1f12;
+    }
+
+    .badge.warn {
+      color: var(--red);
+      border-color: #3a1010;
+      background: #1a0808;
+    }
+
+    section {
+      padding: 40px 48px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    section:last-child {
+      border-bottom: none;
+    }
+
+    .phase-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .phase-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .phase-label h2 {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .phase-label .time-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 22px;
+      margin-bottom: 16px;
+    }
+
+    .card h3 {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+    }
+
+    .scope-box {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.9;
+    }
+
+    .scope-in {
+      color: var(--green);
+    }
+
+    .scope-out {
+      color: var(--red);
+    }
+
+    .scope-key {
+      color: var(--muted);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    th {
+      background: #1c2128;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      padding: 9px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 9px 14px;
+      border-bottom: 1px solid #21262d;
+      vertical-align: top;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    td code {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--pink);
+    }
+
+    .code-block {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.7;
+      overflow-x: auto;
+      margin-bottom: 16px;
+      color: #c9d1d9;
+    }
+
+    .code-block .kw {
+      color: var(--purple);
+    }
+
+    .code-block .ty {
+      color: var(--blue);
+    }
+
+    .code-block .cm {
+      color: var(--muted);
+    }
+
+    .code-block .st {
+      color: var(--green);
+    }
+
+    .code-block .nm {
+      color: var(--orange);
+    }
+
+    ul.bullets {
+      list-style: none;
+      padding: 0;
+      margin-bottom: 16px;
+    }
+
+    ul.bullets li {
+      padding: 5px 0 5px 20px;
+      position: relative;
+      color: var(--text);
+    }
+
+    ul.bullets li::before {
+      content: "▸";
+      position: absolute;
+      left: 0;
+      color: var(--muted);
+    }
+
+    .callout {
+      border-radius: 6px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      border-left: 3px solid;
+      font-size: 13px;
+    }
+
+    .callout.staff {
+      background: #1a1430;
+      border-color: var(--purple);
+      color: #cbb8f5;
+    }
+
+    .callout.warn {
+      background: #1f1a0e;
+      border-color: var(--orange);
+      color: #e8c57a;
+    }
+
+    .callout.info {
+      background: #0d1e33;
+      border-color: var(--blue);
+      color: #8ec5f5;
+    }
+
+    .callout.risk {
+      background: #1e0d0d;
+      border-color: var(--red);
+      color: #f08080;
+    }
+
+    .callout strong {
+      font-weight: 700;
+    }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      text-align: center;
+    }
+
+    .metric-card .val {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--blue);
+      margin-bottom: 4px;
+    }
+
+    .metric-card .lbl {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    .metric-card .sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .tech-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 12px 0;
+      border-bottom: 1px solid #21262d;
+    }
+
+    .tech-row:last-child {
+      border-bottom: none;
+    }
+
+    .tech-name {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--pink);
+      min-width: 150px;
+      padding-top: 1px;
+    }
+
+    .tech-use {
+      color: var(--text);
+      font-size: 13px;
+      flex: 1;
+    }
+
+    .tech-tradeoff {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .checklist {
+      list-style: none;
+      padding: 0;
+    }
+
+    .checklist li {
+      display: flex;
+      gap: 10px;
+      padding: 6px 0;
+      border-bottom: 1px solid #21262d;
+      font-size: 13px;
+    }
+
+    .checklist li:last-child {
+      border-bottom: none;
+    }
+
+    .check-icon {
+      color: var(--green);
+      font-size: 14px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .check-icon.warn {
+      color: var(--orange);
+    }
+
+    .check-text {
+      flex: 1;
+    }
+
+    .check-text strong {
+      color: var(--text);
+    }
+
+    .check-text span {
+      color: var(--muted);
+    }
+
+    .tradeoff-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+    }
+
+    .tradeoff-item h4 {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .tradeoff-item .chose {
+      color: var(--green);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .gave {
+      color: var(--orange);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .when {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .diagram-wrap {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+
+    .schema-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: #0d1117;
+      border-radius: 4px;
+      border-left: 2px solid var(--border);
+    }
+
+    .tier-row {
+      display: flex;
+      gap: 0;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .tier-cell {
+      flex: 1;
+      padding: 14px 16px;
+      border-right: 1px solid var(--border);
+    }
+
+    .tier-cell:last-child {
+      border-right: none;
+    }
+
+    .tier-cell .tier-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 6px;
+    }
+
+    .tier-cell .tier-val {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .tier-cell .tier-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .tier-hot {
+      background: #1a1206;
+    }
+
+    .tier-warm {
+      background: #0d1e14;
+    }
+
+    .tier-cold {
+      background: #0d1520;
+    }
+
+    #frame .phase-dot {
+      background: var(--c-frame);
+    }
+
+    #frame .phase-label h2 {
+      color: #7fbde8;
+    }
+
+    #est .phase-dot {
+      background: var(--c-est);
+    }
+
+    #est .phase-label h2 {
+      color: #6ec47f;
+    }
+
+    #sketch .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #sketch .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #models .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #models .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #tech .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #tech .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #zoom .phase-dot {
+      background: var(--c-zoom);
+    }
+
+    #zoom .phase-label h2 {
+      color: #b07dd4;
+    }
+
+    #harden .phase-dot {
+      background: var(--c-harden);
+    }
+
+    #harden .phase-label h2 {
+      color: #e87c75;
+    }
+
+    #wrap .phase-dot {
+      background: var(--c-wrap);
+    }
+
+    #wrap .phase-label h2 {
+      color: #4dbfa9;
+    }
+
+    @media (max-width: 900px) {
+
+      .grid-2,
+      .grid-3,
+      .metrics-row {
+        grid-template-columns: 1fr;
+      }
+
+      nav {
+        display: none;
+      }
+
+      section {
+        padding: 28px 24px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <main>
+
+    <div class="page-header">
+      <h1>Data Retention &amp; Rollup Design</h1>
+      <p>Tiered storage, automatic rollup pipelines, query-time resolution selection, and cost-optimized long-term retention at petabyte scale. Staff Engineer reference.</p>
+      <div class="header-meta">
+        <span class="badge scale">Fleet scale &middot; 5-year retention</span>
+        <span class="badge type">Retention / Tiered Storage Archetype</span>
+        <span class="badge time">60-minute interview</span>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 1: FRAME -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="frame">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 1: Frame</h2>
+        <span class="time-badge">0&ndash;5 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Clarifying Questions Asked</h3>
+          <ul class="bullets">
+            <li>What data needs to be retained and for how long? <strong style="color:var(--blue)">Metrics: 15s resolution for 15 days; 1-minute for 15 months; 1-hour for 5 years. Logs: raw for 15 days; compressed indexed for 6 months; cold archive for 7 years. Traces: raw spans for 15 days; service graph aggregations for 13 months.</strong></li>
+            <li>Is retention the same for all customers? <strong style="color:var(--blue)">No. Retention is a plan tier feature. Free tier: 1 day. Pro: 15 days. Enterprise: configurable up to 5 years.</strong></li>
+            <li>Can data be deleted before its retention window expires? <strong style="color:var(--blue)">Yes. Customers can request deletion for GDPR compliance. Deletion must complete within 30 days of request.</strong></li>
+            <li>What is the cost target for long-term storage? <strong style="color:var(--blue)">&lt; $0.01 per GB per month for data older than 6 months.</strong></li>
+            <li>Can queries on historical data (&gt; 30 days) be slower? <strong style="color:var(--blue)">Yes. SLA for queries &gt; 30 days old: &lt; 10 seconds p99. SLA for queries &le; 24 hours: &lt; 500ms p99.</strong></li>
+            <li>Is rollup lossy or lossless? <strong style="color:var(--blue)">Rollup from 15s to 1-minute is lossy at the raw value level but lossless for statistics (min/max/sum/count/percentile sketches). After 15 days, the 15s raw data is deleted; only the 1-minute rollup statistics are kept.</strong></li>
+            <li>Multi-tenant? <strong style="color:var(--blue)">Yes. Each tenant has a configurable retention policy. Retention is enforced per-org.</strong></li>
+            <li>What happens if rollup falls behind? <strong style="color:var(--blue)">Raw data must not be deleted until rollup for that window is confirmed complete. Rollup completion is tracked in a manifest table.</strong></li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Problem Statement + Scope</h3>
+          <div class="scope-box">
+            <div><span class="scope-key">Problem:</span> A retention and rollup system that<br>
+            &nbsp;&nbsp;automatically compresses and downsamples<br>
+            &nbsp;&nbsp;metric/log/trace data through tiered storage,<br>
+            &nbsp;&nbsp;enforces per-tenant retention policies, and<br>
+            &nbsp;&nbsp;enables queryable long-term storage at<br>
+            &nbsp;&nbsp;&lt; $0.01/GB/month.</div>
+            <br>
+            <div><span class="scope-in">&#10003; In scope:</span><br>
+            &nbsp;&nbsp;rollup pipeline (15s&rarr;1min&rarr;1h)<br>
+            &nbsp;&nbsp;tiered storage (hot SSD &rarr; warm S3-IA &rarr; cold Glacier)<br>
+            &nbsp;&nbsp;retention enforcement (delete after policy window)<br>
+            &nbsp;&nbsp;GDPR deletion<br>
+            &nbsp;&nbsp;rollup manifest tracking (safe deletion gating)<br>
+            &nbsp;&nbsp;query-time resolution selection</div>
+            <br>
+            <div><span class="scope-out">&#10007; Out of scope:</span><br>
+            &nbsp;&nbsp;real-time ingestion pipeline (pre-existing)<br>
+            &nbsp;&nbsp;dashboard query layer (pre-existing)<br>
+            &nbsp;&nbsp;billing calculation for storage usage</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> The most dangerous mistake in a retention system is deleting raw data before rollup is confirmed complete. If the rollup worker crashes mid-rollup and raw data has already been deleted, that time window is permanently lost. Safe deletion requires a two-phase protocol: (1) rollup completes and is verified, (2) deletion is permitted. The rollup manifest table is the mechanism that makes this safe. Every design decision in this system flows from this constraint.
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 2: ESTIMATE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="est">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 2: Estimate</h2>
+        <span class="time-badge">5&ndash;10 min</span>
+      </div>
+
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="val">1.4 TB</div>
+          <div class="lbl">Raw metric data/day</div>
+          <div class="sub">1M pts/sec &times; 16 bytes &times; 86,400</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">70 GB</div>
+          <div class="lbl">After 1-min rollup/day</div>
+          <div class="sub">20:1 compression + aggregation</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">1.2 GB</div>
+          <div class="lbl">After 1-hour rollup/day</div>
+          <div class="sub">70 GB / 60 min &times; 1 hour</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~2.2 PB</div>
+          <div class="lbl">Total 5-year storage</div>
+          <div class="sub">All tiers combined, before compression</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Estimation Table</h3>
+        <table>
+          <tr>
+            <th>Layer</th>
+            <th>Scale</th>
+            <th>Technology</th>
+            <th>Shards / Nodes</th>
+            <th>Replicas</th>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--orange);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data in Transit</td>
+          </tr>
+          <tr>
+            <td>Rollup task queue</td>
+            <td style="color:var(--blue)">1.4 TB/day raw drives rollup jobs</td>
+            <td><code>Kafka</code></td>
+            <td>total &divide; broker capacity (see ref table)</td>
+            <td>3</td>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--red);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest &mdash; Metrics</td>
+          </tr>
+          <tr>
+            <td>Hot (15s raw &middot; 15d)</td>
+            <td style="color:var(--red)">21 TB</td>
+            <td><code>SSD/NVMe (TSDB)</code></td>
+            <td>4&ndash;6 NVMe nodes at 4 TB each (explicit)</td>
+            <td>3</td>
+          </tr>
+          <tr>
+            <td>Warm (1-min rollup &middot; 15mo)</td>
+            <td style="color:var(--orange)">~32 TB</td>
+            <td><code>S3-IA</code></td>
+            <td>n/a (object store)</td>
+            <td>3 (S3 default)</td>
+          </tr>
+          <tr>
+            <td>Cold (1-hr rollup &middot; 5yr)</td>
+            <td style="color:var(--blue)">~2.2 TB</td>
+            <td><code>S3 Glacier Instant Retrieval</code></td>
+            <td>n/a (object store)</td>
+            <td>3 (S3 default)</td>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--purple);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest &mdash; Logs</td>
+          </tr>
+          <tr>
+            <td>Hot (raw &middot; 15d)</td>
+            <td style="color:var(--red)">7.5 PB</td>
+            <td><code>S3</code></td>
+            <td>n/a (object store)</td>
+            <td>3 (S3 default)</td>
+          </tr>
+          <tr>
+            <td>Warm (field index &middot; 6mo)</td>
+            <td style="color:var(--orange)">~300 TB</td>
+            <td><code>S3-IA</code></td>
+            <td>n/a (object store)</td>
+            <td>3 (S3 default)</td>
+          </tr>
+          <tr>
+            <td>Cold (archived &middot; 7yr)</td>
+            <td style="color:var(--blue)">~2 PB</td>
+            <td><code>S3 Glacier Deep Archive</code></td>
+            <td>n/a (object store)</td>
+            <td>3 (S3 default)</td>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--green);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest &mdash; Traces</td>
+          </tr>
+          <tr>
+            <td>Raw spans (15d)</td>
+            <td style="color:var(--red)">~255 TB</td>
+            <td><code>Cassandra SSD</code></td>
+            <td>255 TB &divide; node SSD (see ref table)</td>
+            <td>3</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3>Full Storage Sizing</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Tier</th>
+              <th>Resolution</th>
+              <th>Retention</th>
+              <th>Data/Day</th>
+              <th>Total Size</th>
+              <th>Storage Type</th>
+              <th>Cost/GB/Month</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong style="color:var(--red)">Hot</strong></td>
+              <td>15s raw</td>
+              <td>15 days</td>
+              <td>1.4 TB</td>
+              <td>21 TB</td>
+              <td>SSD (local or EBS)</td>
+              <td><code>$0.15</code></td>
+            </tr>
+            <tr>
+              <td><strong style="color:var(--orange)">Warm</strong></td>
+              <td>1-minute rollup</td>
+              <td>15 months</td>
+              <td>70 GB</td>
+              <td>~32 TB</td>
+              <td>S3 Standard-IA</td>
+              <td><code>$0.023</code></td>
+            </tr>
+            <tr>
+              <td><strong style="color:var(--blue)">Cold</strong></td>
+              <td>1-hour rollup</td>
+              <td>5 years</td>
+              <td>1.2 GB</td>
+              <td>~2.2 TB</td>
+              <td>S3 Glacier Instant Retrieval</td>
+              <td><code>$0.004</code></td>
+            </tr>
+            <tr>
+              <td><strong style="color:var(--red)">Log hot</strong></td>
+              <td>raw</td>
+              <td>15 days</td>
+              <td>500 TB raw</td>
+              <td>7.5 PB</td>
+              <td>S3 (compressed)</td>
+              <td><code>$0.023</code></td>
+            </tr>
+            <tr>
+              <td><strong style="color:var(--orange)">Log warm</strong></td>
+              <td>field index only</td>
+              <td>6 months</td>
+              <td>compressed</td>
+              <td>~300 TB</td>
+              <td>S3 Standard-IA</td>
+              <td><code>$0.023</code></td>
+            </tr>
+            <tr>
+              <td><strong style="color:var(--blue)">Log cold</strong></td>
+              <td>archived</td>
+              <td>7 years</td>
+              <td>compressed</td>
+              <td>~2 PB</td>
+              <td>S3 Glacier Deep Archive</td>
+              <td><code>$0.00099</code></td>
+            </tr>
+            <tr>
+              <td><strong style="color:var(--red)">Trace</strong></td>
+              <td>raw spans</td>
+              <td>15 days</td>
+              <td>~17 TB</td>
+              <td>~255 TB</td>
+              <td>Cassandra SSD</td>
+              <td><code>$0.15</code></td>
+            </tr>
+            <tr>
+              <td><strong style="color:var(--orange)">Trace warm</strong></td>
+              <td>service graph</td>
+              <td>13 months</td>
+              <td>~1 GB</td>
+              <td>~390 GB</td>
+              <td>TSDB warm tier</td>
+              <td><code>$0.023</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3>Architectural Consequences</h3>
+        <ul class="bullets">
+          <li>Hot tier at 21 TB requires 4&ndash;6 NVMe nodes at 4 TB each. This is affordable but each node must absorb 1.4 TB/day of sequential writes.</li>
+          <li>The cost difference between hot SSD and cold Glacier is 37.5&times; ($0.15 vs. $0.004). Keeping data on hot storage after its retention window is very expensive; automated tiering is mandatory.</li>
+          <li>Rollup reduces metric storage by 20&times; between hot and warm, and another 60&times; between warm and cold. The total storage for 5 years of 1-hour metrics (2.2 TB) is smaller than 2 weeks of hot data.</li>
+          <li>Log retention is the dominant storage cost: 7.5 PB for 15 days of hot logs. Log compression (zstd 20:1) reduces this to ~375 TB on S3. Still the largest tier.</li>
+          <li>GDPR deletion must propagate across all tiers. A delete request for org X must remove data from hot SSD, warm S3-IA, and cold Glacier. S3 Glacier has a minimum storage duration charge (90 days for Instant Retrieval, 180 days for Deep Archive) &mdash; deletions incur early deletion fees.</li>
+        </ul>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Sizing Class</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Dimension</th>
+              <th>Value</th>
+              <th>Implication</th>
+              <th>Design Choice</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Hot tier write rate</td>
+              <td>1.4 TB/day</td>
+              <td>High sequential write throughput required</td>
+              <td>NVMe SSDs; WAL-based TSDB</td>
+            </tr>
+            <tr>
+              <td>Rollup fan-out</td>
+              <td>20:1 (hot&rarr;warm)</td>
+              <td>Significant CPU + I/O per rollup job</td>
+              <td>Stateless worker pool; Kafka-based task queue</td>
+            </tr>
+            <tr>
+              <td>Cold tier total</td>
+              <td>~2.2 TB (metrics)</td>
+              <td>Tiny relative to logs; metrics cold tier is cheap</td>
+              <td>Glacier Instant Retrieval; cache query results aggressively</td>
+            </tr>
+            <tr>
+              <td>GDPR deadline</td>
+              <td>30 days</td>
+              <td>Must propagate deletion across all tiers within window</td>
+              <td>Priority deletion queue; per-tier deletion job records</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <strong>Safe deletion gating:</strong> never delete hot tier data until the rollup manifest entry for that time window has <code style="color:var(--pink)">status=COMPLETE</code>. The manifest entry is written by the rollup worker after it verifies the 1-minute bucket statistics were successfully written to the warm tier. If the manifest entry is missing or has <code style="color:var(--pink)">status=PENDING</code>, the deletion job must skip that window and retry after a delay.
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Infrastructure Reference: Capacity &amp; Throughput per Node</h3>
+        <table>
+          <tr>
+            <th>System</th>
+            <th>Node Storage</th>
+            <th>RAM per Node</th>
+            <th>Write Throughput</th>
+            <th>Read Throughput</th>
+            <th>Key Constraint</th>
+          </tr>
+          <tr>
+            <td><strong>Postgres</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>64&ndash;256 GB</td>
+            <td>1k&ndash;10k writes/sec (ACID + fsync)</td>
+            <td>10k&ndash;100k QPS (indexed)</td>
+            <td>Single writer; read scale via replicas; ~500 connections (use PgBouncer)</td>
+          </tr>
+          <tr>
+            <td><strong>Redis</strong></td>
+            <td>RAM only</td>
+            <td>32&ndash;128 GB usable</td>
+            <td>100k&ndash;500k ops/sec</td>
+            <td>500k&ndash;1M ops/sec</td>
+            <td>RAM is the hard ceiling; single-threaded command loop; Redis Cluster for horizontal scale</td>
+          </tr>
+          <tr>
+            <td><strong>Kafka</strong></td>
+            <td>1&ndash;8 TB disk</td>
+            <td>32&ndash;64 GB (page cache)</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>Partitions are the parallelism unit; max ~4k partitions/broker; throughput scales linearly with brokers</td>
+          </tr>
+          <tr>
+            <td><strong>Cassandra</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>32&ndash;64 GB</td>
+            <td>10k&ndash;100k writes/sec</td>
+            <td>5k&ndash;50k reads/sec</td>
+            <td>Optimized for writes (LSM); reads expensive if not partition-key-aligned; RF=3 typical</td>
+          </tr>
+          <tr>
+            <td><strong>TSDB</strong></td>
+            <td>1&ndash;8 TB SSD</td>
+            <td>32&ndash;128 GB</td>
+            <td>1M&ndash;10M samples/sec</td>
+            <td>100&ndash;1k queries/sec</td>
+            <td>Cardinality is the real limit; ~1 KB RAM per active series; Gorilla ~16 bytes/point</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- DATA MODELS & SCHEMAS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="models">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Data Models &amp; Schemas</h2>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <h3>Rollup Manifest Entry (Postgres &mdash; the core safety gate)</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Column</th>
+                  <th>Type</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>manifest_id</code></td><td>UUID</td><td>PRIMARY KEY</td></tr>
+                <tr><td><code>org_id</code></td><td>text</td><td>which tenant</td></tr>
+                <tr><td><code>data_type</code></td><td>enum</td><td>metric, log, trace</td></tr>
+                <tr><td><code>source_tier</code></td><td>enum</td><td>hot, warm (source being rolled up)</td></tr>
+                <tr><td><code>dest_tier</code></td><td>enum</td><td>warm, cold (destination after rollup)</td></tr>
+                <tr><td><code>window_start_ms</code></td><td>int64</td><td>start of the time window being rolled up (aligned to resolution boundary)</td></tr>
+                <tr><td><code>window_end_ms</code></td><td>int64</td><td>end of the time window</td></tr>
+                <tr><td><code>source_resolution_sec</code></td><td>int</td><td>15 for hot&rarr;warm; 60 for warm&rarr;cold</td></tr>
+                <tr><td><code>dest_resolution_sec</code></td><td>int</td><td>60 for hot&rarr;warm; 3600 for warm&rarr;cold</td></tr>
+                <tr><td><code>status</code></td><td>enum</td><td>PENDING, IN_PROGRESS, COMPLETE, FAILED</td></tr>
+                <tr><td><code>rollup_worker_id</code></td><td>text</td><td>which worker is handling this window (for distributed locking)</td></tr>
+                <tr><td><code>started_at</code></td><td>timestamptz</td><td>when rollup started</td></tr>
+                <tr><td><code>completed_at</code></td><td>timestamptz</td><td>when rollup completed and verified</td></tr>
+                <tr><td><code>dest_object_key</code></td><td>text</td><td>S3 key or TSDB chunk reference for the rolled-up data</td></tr>
+                <tr><td><code>deletion_allowed_after</code></td><td>timestamptz</td><td>source data may not be deleted before this timestamp (= completed_at + safety_buffer)</td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">The <code style="color:var(--pink)">status</code> column is the critical gate. The deletion job queries: <code style="color:var(--pink)">SELECT * FROM rollup_manifest WHERE org_id=X AND data_type=metric AND window_start_ms BETWEEN T0 AND T1 AND status != COMPLETE</code>. If any rows are returned, deletion is blocked for those windows. Only windows with <code style="color:var(--pink)">status=COMPLETE</code> and <code style="color:var(--pink)">deletion_allowed_after &lt; now()</code> are eligible for deletion.</div>
+          </div>
+
+          <div class="card">
+            <h3>Retention Policy (per org, per data type)</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Column</th>
+                  <th>Type</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>org_id</code></td><td>text</td><td>FK to tenant record</td></tr>
+                <tr><td><code>data_type</code></td><td>enum</td><td>metric, log, trace</td></tr>
+                <tr><td><code>hot_retention_days</code></td><td>int</td><td>how many days raw data is kept (15 for pro, 1 for free, configurable for enterprise)</td></tr>
+                <tr><td><code>warm_retention_days</code></td><td>int</td><td>how many days 1-min rollup data is kept (450 for pro = 15 months)</td></tr>
+                <tr><td><code>cold_retention_days</code></td><td>int</td><td>how many days 1-hour rollup data is kept (1825 for enterprise = 5 years)</td></tr>
+                <tr><td><code>gdpr_deletion_requested_at</code></td><td>timestamptz</td><td>if set, all data for this org must be deleted by this + 30 days</td></tr>
+                <tr><td><code>gdpr_deletion_completed_at</code></td><td>timestamptz</td><td>set when all tiers have confirmed deletion</td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">Retention policies are loaded into the deletion job at startup and refreshed every 15 minutes. Changes to retention policy take effect on the next deletion job run. Reducing retention causes immediate deletion of data outside the new window; increasing retention only affects future data (cannot recover already-deleted data).</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <h3>1-Minute Rollup Bucket (warm tier, S3 Parquet-like format)</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Field</th>
+                  <th>Type</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>org_id</code></td><td>text</td><td>partition key</td></tr>
+                <tr><td><code>series_id</code></td><td>uint64</td><td>which time series</td></tr>
+                <tr><td><code>window_start_ms</code></td><td>int64</td><td>start of the 1-minute window</td></tr>
+                <tr><td><code>count</code></td><td>uint64</td><td>number of raw samples in this window</td></tr>
+                <tr><td><code>sum</code></td><td>float64</td><td>sum of all values (for avg = sum / count)</td></tr>
+                <tr><td><code>min</code></td><td>float64</td><td>minimum value</td></tr>
+                <tr><td><code>max</code></td><td>float64</td><td>maximum value</td></tr>
+                <tr><td><code>ddsketch</code></td><td>bytes</td><td>serialized DDSketch (2 KB); enables approximate percentile queries</td></tr>
+                <tr><td><code>source_manifest_id</code></td><td>UUID</td><td>FK to rollup_manifest; links this rollup to the job that created it</td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">Each Parquet file covers one hour of data for one org (3,600 / 60 = 60 buckets per series &times; num_active_series). Files are partitioned by (org_id, date, hour). S3 key: <code style="color:var(--pink)">s3://warm-tier/{org_id}/{YYYY-MM-DD}/{HH}/rollup_1m.parquet</code>. Parquet column pruning means a query for <code style="color:var(--pink)">min</code> and <code style="color:var(--pink)">max</code> only reads those columns, not the ddsketch blob.</div>
+          </div>
+
+          <div class="card">
+            <h3>Deletion Job Record (Postgres &mdash; audit trail)</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Column</th>
+                  <th>Type</th>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>job_id</code></td><td>UUID</td><td>PRIMARY KEY</td></tr>
+                <tr><td><code>org_id</code></td><td>text</td><td>which tenant's data was deleted</td></tr>
+                <tr><td><code>data_type</code></td><td>enum</td><td>metric, log, trace</td></tr>
+                <tr><td><code>tier</code></td><td>enum</td><td>hot, warm, cold</td></tr>
+                <tr><td><code>window_start_ms</code></td><td>int64</td><td>start of deleted window</td></tr>
+                <tr><td><code>window_end_ms</code></td><td>int64</td><td>end of deleted window</td></tr>
+                <tr><td><code>bytes_deleted</code></td><td>bigint</td><td>for storage accounting</td></tr>
+                <tr><td><code>status</code></td><td>enum</td><td>PENDING, IN_PROGRESS, COMPLETE, FAILED</td></tr>
+                <tr><td><code>started_at</code></td><td>timestamptz</td><td></td></tr>
+                <tr><td><code>completed_at</code></td><td>timestamptz</td><td></td></tr>
+                <tr><td><code>error_message</code></td><td>text</td><td>if status=FAILED, the error</td></tr>
+                <tr><td><code>gdpr_request_id</code></td><td>text</td><td>if deletion was triggered by a GDPR request</td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">The deletion job record is the audit trail for compliance. For GDPR deletion requests, Datadog must prove to regulators that specific customer data was deleted by a specific date. The deletion job record + <code style="color:var(--pink)">gdpr_request_id</code> link provides this proof. Deletion records are themselves retained for 7 years (regulatory audit requirement) even after the customer data is gone.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 3: ARCHITECTURE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="sketch">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 3: Architecture</h2>
+        <span class="time-badge">10&ndash;25 min</span>
+      </div>
+
+      <div class="diagram-wrap">
+        <svg viewBox="0 0 1400 1100" width="100%" style="min-width:960px; display:block;">
+          <defs>
+            <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#8b949e"/>
+            </marker>
+            <marker id="arr-teal" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#39d353"/>
+            </marker>
+            <marker id="arr-red" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#f85149"/>
+            </marker>
+          </defs>
+
+          <!-- Column headers -->
+          <text x="210" y="28" text-anchor="middle" fill="#8b949e" font-size="12" font-weight="700" letter-spacing="1.5" font-family="system-ui">ROLLUP PIPELINE</text>
+          <text x="710" y="28" text-anchor="middle" fill="#8b949e" font-size="12" font-weight="700" letter-spacing="1.5" font-family="system-ui">STORAGE TIERS</text>
+          <text x="1190" y="28" text-anchor="middle" fill="#8b949e" font-size="12" font-weight="700" letter-spacing="1.5" font-family="system-ui">DELETION PIPELINE</text>
+
+          <!-- Dividers -->
+          <line x1="460" y1="40" x2="460" y2="880" stroke="#30363d" stroke-width="1" stroke-dasharray="4,4"/>
+          <line x1="960" y1="40" x2="960" y2="880" stroke="#30363d" stroke-width="1" stroke-dasharray="4,4"/>
+
+          <!-- ══ ROLLUP PIPELINE (left) ══ -->
+
+          <!-- TSDB Hot Tier -->
+          <rect x="40" y="50" width="340" height="68" rx="6" fill="#1a1206" stroke="#d29922" stroke-width="1.5"/>
+          <text x="210" y="74" text-anchor="middle" fill="#d29922" font-size="13" font-weight="700" font-family="system-ui">TSDB Hot Tier (SSD)</text>
+          <text x="210" y="93" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">15s raw data; 15-day window; WAL + SST files</text>
+          <text x="210" y="108" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">write rate: 1.4 TB/day</text>
+
+          <!-- Arrow down -->
+          <line x1="210" y1="118" x2="210" y2="142" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Rollup Trigger -->
+          <rect x="40" y="144" width="340" height="56" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <text x="210" y="167" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700" font-family="system-ui">Rollup Trigger (Kafka or cron)</text>
+          <text x="210" y="184" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">fires every 60s per org_id; publishes (org_id, window_start, window_end)</text>
+
+          <!-- Arrow down -->
+          <line x1="210" y1="200" x2="210" y2="224" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Rollup Worker Pool -->
+          <rect x="40" y="226" width="340" height="56" rx="6" fill="#1a1430" stroke="#bc8cff" stroke-width="1.5"/>
+          <text x="210" y="249" text-anchor="middle" fill="#bc8cff" font-size="13" font-weight="700" font-family="system-ui">Rollup Worker Pool</text>
+          <text x="210" y="266" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">stateless pods; reads task from Kafka; locks manifest row</text>
+
+          <!-- Arrow down -->
+          <line x1="210" y1="282" x2="210" y2="306" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Rollup Compute -->
+          <rect x="40" y="308" width="340" height="68" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <text x="210" y="331" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700" font-family="system-ui">Rollup Compute</text>
+          <text x="210" y="348" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">reads raw 15s buckets for window</text>
+          <text x="210" y="363" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">computes min/max/sum/count; merges DDSketches</text>
+          <text x="210" y="378" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">writes 1-min bucket to warm tier</text>
+
+          <!-- Arrow down -->
+          <line x1="210" y1="376" x2="210" y2="400" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Manifest Update -->
+          <rect x="40" y="402" width="340" height="68" rx="6" fill="#0d1e14" stroke="#39d353" stroke-width="1.5"/>
+          <text x="210" y="425" text-anchor="middle" fill="#39d353" font-size="13" font-weight="700" font-family="system-ui">Manifest Update (hot&rarr;warm)</text>
+          <text x="210" y="442" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">UPDATE rollup_manifest SET status=COMPLETE</text>
+          <text x="210" y="457" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">completed_at=now(), dest_object_key=S3_key</text>
+          <text x="210" y="472" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">WHERE manifest_id=X</text>
+
+          <!-- Divider label -->
+          <text x="210" y="510" text-anchor="middle" fill="#8b949e" font-size="12" font-style="italic" font-family="system-ui">&mdash; same pipeline for warm&rarr;cold (1-hour rollup) &mdash;</text>
+
+          <!-- Warm->Cold Rollup Worker -->
+          <rect x="40" y="524" width="340" height="56" rx="6" fill="#1a1430" stroke="#bc8cff" stroke-width="1.5"/>
+          <text x="210" y="547" text-anchor="middle" fill="#bc8cff" font-size="13" font-weight="700" font-family="system-ui">Rollup Worker Pool (warm&rarr;cold)</text>
+          <text x="210" y="564" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">reads 1-min buckets; computes 1-hour rollup</text>
+
+          <!-- Arrow down -->
+          <line x1="210" y1="580" x2="210" y2="604" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Manifest Update warm->cold -->
+          <rect x="40" y="606" width="340" height="56" rx="6" fill="#0d1e14" stroke="#39d353" stroke-width="1.5"/>
+          <text x="210" y="629" text-anchor="middle" fill="#39d353" font-size="13" font-weight="700" font-family="system-ui">Manifest Update (warm&rarr;cold)</text>
+          <text x="210" y="646" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">writes 1-hour bucket to cold S3 Glacier</text>
+          <text x="210" y="661" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">status=COMPLETE; deletion_allowed_after set</text>
+
+          <!-- ══ STORAGE TIERS (center) ══ -->
+
+          <!-- Hot Tier -->
+          <rect x="510" y="50" width="400" height="230" rx="6" fill="#1a1206" stroke="#f85149" stroke-width="2"/>
+          <text x="710" y="78" text-anchor="middle" fill="#f85149" font-size="14" font-weight="700" font-family="system-ui">Hot Tier (SSD / NVMe)</text>
+          <text x="710" y="100" text-anchor="middle" fill="#e6edf3" font-size="13" font-family="system-ui">15s resolution</text>
+          <text x="710" y="120" text-anchor="middle" fill="#e6edf3" font-size="13" font-family="system-ui">Retention: 15 days</text>
+          <text x="710" y="140" text-anchor="middle" fill="#e6edf3" font-size="13" font-family="system-ui">Size: 21 TB</text>
+          <text x="710" y="160" text-anchor="middle" fill="#d29922" font-size="12" font-weight="700" font-family="system-ui">$0.15 / GB / month</text>
+          <text x="710" y="185" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">WAL + SSTable files</text>
+          <text x="710" y="202" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">Write rate: 1.4 TB/day</text>
+          <text x="710" y="220" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">Logs (raw): 500 TB/day; Traces: 17 TB/day</text>
+          <text x="710" y="238" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">Query SLA: &lt;500ms p99 (last 24h)</text>
+          <text x="710" y="256" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">Deletion gated by rollup manifest</text>
+
+          <!-- Rollup arrow label -->
+          <line x1="710" y1="280" x2="710" y2="318" stroke="#39d353" stroke-width="2" marker-end="url(#arr-teal)"/>
+          <text x="726" y="304" fill="#39d353" font-size="12" font-weight="700" font-family="system-ui">Rollup &rarr;</text>
+
+          <!-- Warm Tier -->
+          <rect x="510" y="320" width="400" height="230" rx="6" fill="#0d1e14" stroke="#d29922" stroke-width="2"/>
+          <text x="710" y="348" text-anchor="middle" fill="#d29922" font-size="14" font-weight="700" font-family="system-ui">Warm Tier (S3 Standard-IA)</text>
+          <text x="710" y="370" text-anchor="middle" fill="#e6edf3" font-size="13" font-family="system-ui">1-minute resolution</text>
+          <text x="710" y="390" text-anchor="middle" fill="#e6edf3" font-size="13" font-family="system-ui">Retention: 15 months</text>
+          <text x="710" y="410" text-anchor="middle" fill="#e6edf3" font-size="13" font-family="system-ui">Size: ~32 TB (metrics)</text>
+          <text x="710" y="430" text-anchor="middle" fill="#d29922" font-size="12" font-weight="700" font-family="system-ui">$0.023 / GB / month</text>
+          <text x="710" y="455" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">Parquet format; columnar; column pruning</text>
+          <text x="710" y="472" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">S3 key: {org_id}/{date}/{hour}/rollup_1m.parquet</text>
+          <text x="710" y="489" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">Logs (field index): ~300 TB; 6-month retention</text>
+          <text x="710" y="506" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">Query SLA: &lt;2s p99 (1&ndash;30 day window)</text>
+          <text x="710" y="523" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">20&times; cheaper than hot SSD</text>
+
+          <!-- Rollup arrow label -->
+          <line x1="710" y1="550" x2="710" y2="588" stroke="#39d353" stroke-width="2" marker-end="url(#arr-teal)"/>
+          <text x="726" y="574" fill="#39d353" font-size="12" font-weight="700" font-family="system-ui">Rollup &rarr;</text>
+
+          <!-- Cold Tier -->
+          <rect x="510" y="590" width="400" height="230" rx="6" fill="#0d1520" stroke="#58a6ff" stroke-width="2"/>
+          <text x="710" y="618" text-anchor="middle" fill="#58a6ff" font-size="14" font-weight="700" font-family="system-ui">Cold Tier (S3 Glacier)</text>
+          <text x="710" y="640" text-anchor="middle" fill="#e6edf3" font-size="13" font-family="system-ui">1-hour resolution</text>
+          <text x="710" y="660" text-anchor="middle" fill="#e6edf3" font-size="13" font-family="system-ui">Retention: 5 years</text>
+          <text x="710" y="680" text-anchor="middle" fill="#e6edf3" font-size="13" font-family="system-ui">Size: ~2.2 TB (metrics)</text>
+          <text x="710" y="700" text-anchor="middle" fill="#d29922" font-size="12" font-weight="700" font-family="system-ui">$0.004 / GB / month</text>
+          <text x="710" y="725" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">Glacier Instant Retrieval (no restore delay)</text>
+          <text x="710" y="742" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">Retrieval cost: $0.03/GB; cache results 24h</text>
+          <text x="710" y="759" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">Logs (archived): ~2 PB; 7-year retention</text>
+          <text x="710" y="776" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">Query SLA: &lt;10s p99 (&gt;30 day window)</text>
+          <text x="710" y="793" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">37.5&times; cheaper than hot SSD</text>
+
+          <!-- ══ DELETION PIPELINE (right) ══ -->
+
+          <!-- Retention Policy Store -->
+          <rect x="1010" y="50" width="340" height="68" rx="6" fill="#0d1e33" stroke="#58a6ff" stroke-width="1.5"/>
+          <text x="1180" y="74" text-anchor="middle" fill="#58a6ff" font-size="13" font-weight="700" font-family="system-ui">Retention Policy Store (Postgres)</text>
+          <text x="1180" y="93" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">per-org, per-data-type retention windows</text>
+          <text x="1180" y="108" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">refreshed by deletion job every 15 minutes</text>
+
+          <!-- Arrow down -->
+          <line x1="1180" y1="118" x2="1180" y2="142" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Deletion Scheduler -->
+          <rect x="1010" y="144" width="340" height="56" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <text x="1180" y="167" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700" font-family="system-ui">Deletion Scheduler (cron, hourly)</text>
+          <text x="1180" y="184" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">scans for data past retention; checks rollup manifest</text>
+
+          <!-- Arrow right to manifest check -->
+          <line x1="1010" y1="172" x2="986" y2="172" stroke="#39d353" stroke-width="1.5" marker-end="url(#arr-teal)"/>
+
+          <!-- Rollup Manifest check box -->
+          <rect x="820" y="155" width="164" height="42" rx="4" fill="#0d1e14" stroke="#39d353" stroke-width="1"/>
+          <text x="902" y="172" text-anchor="middle" fill="#39d353" font-size="12" font-weight="700" font-family="system-ui">Rollup Manifest (Postgres)</text>
+          <text x="902" y="188" text-anchor="middle" fill="#8b949e" font-size="11" font-family="system-ui">blocks if status != COMPLETE</text>
+
+          <!-- Arrow down from scheduler -->
+          <line x1="1180" y1="200" x2="1180" y2="224" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Deletion Task Queue -->
+          <rect x="1010" y="226" width="340" height="56" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <text x="1180" y="249" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700" font-family="system-ui">Deletion Task Queue (Kafka)</text>
+          <text x="1180" y="266" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">one task per (org_id, tier, window)</text>
+
+          <!-- Arrow down -->
+          <line x1="1180" y1="282" x2="1180" y2="306" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Deletion Worker Pool -->
+          <rect x="1010" y="308" width="340" height="56" rx="6" fill="#1a1430" stroke="#bc8cff" stroke-width="1.5"/>
+          <text x="1180" y="331" text-anchor="middle" fill="#bc8cff" font-size="13" font-weight="700" font-family="system-ui">Deletion Worker Pool</text>
+          <text x="1180" y="348" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">stateless; deletes S3 objects or TSDB data</text>
+
+          <!-- Arrow down -->
+          <line x1="1180" y1="364" x2="1180" y2="388" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Deletion Record -->
+          <rect x="1010" y="390" width="340" height="56" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <text x="1180" y="413" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700" font-family="system-ui">Deletion Record (Postgres)</text>
+          <text x="1180" y="430" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">audit trail; GDPR compliance proof</text>
+
+          <!-- Arrow down -->
+          <line x1="1180" y1="446" x2="1180" y2="470" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Storage Quota Update -->
+          <rect x="1010" y="472" width="340" height="56" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <text x="1180" y="495" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700" font-family="system-ui">Storage Quota Update</text>
+          <text x="1180" y="512" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">decrements org's storage_used_bytes in quota system</text>
+
+          <!-- GDPR path -->
+          <text x="1180" y="558" text-anchor="middle" fill="#8b949e" font-size="12" font-style="italic" font-family="system-ui">&mdash; GDPR priority path &mdash;</text>
+
+          <!-- GDPR Request Handler -->
+          <rect x="1010" y="570" width="340" height="68" rx="6" fill="#1e0d0d" stroke="#f85149" stroke-width="1.5"/>
+          <text x="1180" y="594" text-anchor="middle" fill="#f85149" font-size="13" font-weight="700" font-family="system-ui">GDPR Request Handler</text>
+          <text x="1180" y="613" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">priority deletion queue; must complete within 30 days</text>
+          <text x="1180" y="630" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui">notifies customer on completion; sets gdpr_deletion_completed_at</text>
+
+          <!-- Arrow from deletion worker to GDPR -->
+          <line x1="1180" y1="528" x2="1180" y2="568" stroke="#f85149" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr-red)"/>
+
+          <!-- Cross-section arrows: rollup pipeline writes to storage tiers -->
+          <line x1="380" y1="84" x2="508" y2="130" stroke="#d29922" stroke-width="1" stroke-dasharray="3,3" marker-end="url(#arr)"/>
+          <line x1="380" y1="438" x2="508" y2="400" stroke="#39d353" stroke-width="1" stroke-dasharray="3,3" marker-end="url(#arr)"/>
+          <line x1="380" y1="638" x2="508" y2="660" stroke="#58a6ff" stroke-width="1" stroke-dasharray="3,3" marker-end="url(#arr)"/>
+
+          <!-- Cross-section arrows: deletion pipeline deletes from storage tiers -->
+          <line x1="1008" y1="336" x2="912" y2="160" stroke="#f85149" stroke-width="1" stroke-dasharray="3,3" marker-end="url(#arr-red)"/>
+          <line x1="1008" y1="364" x2="912" y2="430" stroke="#f85149" stroke-width="1" stroke-dasharray="3,3" marker-end="url(#arr-red)"/>
+          <line x1="1008" y1="390" x2="912" y2="690" stroke="#f85149" stroke-width="1" stroke-dasharray="3,3" marker-end="url(#arr-red)"/>
+
+          <!-- Legend -->
+          <rect x="40" y="840" width="1320" height="44" rx="4" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <line x1="60" y1="862" x2="90" y2="862" stroke="#39d353" stroke-width="2"/>
+          <text x="96" y="866" fill="#8b949e" font-size="12" font-family="system-ui">rollup writes to tier</text>
+          <line x1="220" y1="862" x2="250" y2="862" stroke="#f85149" stroke-width="2" stroke-dasharray="4,3"/>
+          <text x="256" y="866" fill="#8b949e" font-size="12" font-family="system-ui">deletion removes from tier</text>
+          <line x1="430" y1="862" x2="460" y2="862" stroke="#8b949e" stroke-width="1.5"/>
+          <text x="466" y="866" fill="#8b949e" font-size="12" font-family="system-ui">pipeline flow</text>
+          <rect x="580" y="854" width="12" height="12" rx="2" fill="#0d1e14" stroke="#39d353" stroke-width="1"/>
+          <text x="598" y="866" fill="#8b949e" font-size="12" font-family="system-ui">manifest gate (safety)</text>
+          <rect x="740" y="854" width="12" height="12" rx="2" fill="#1a1430" stroke="#bc8cff" stroke-width="1"/>
+          <text x="758" y="866" fill="#8b949e" font-size="12" font-family="system-ui">worker pool (stateless, horizontally scalable)</text>
+          <rect x="990" y="854" width="12" height="12" rx="2" fill="#1e0d0d" stroke="#f85149" stroke-width="1"/>
+          <text x="1008" y="866" fill="#8b949e" font-size="12" font-family="system-ui">GDPR priority path</text>
+
+          <!-- ═══ SHARED INFRA FOOTER ═══ -->
+          <rect x="20" y="880" width="1360" height="205" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <text x="700" y="898" text-anchor="middle" fill="#8b949e" font-size="13" font-weight="700" font-family="system-ui" letter-spacing="1">SHARED INFRASTRUCTURE</text>
+
+          <text x="190" y="916" text-anchor="middle" fill="#bc8cff" font-size="15" font-weight="700" font-family="system-ui">Kafka</text>
+          <text x="190" y="932" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui">rollup trigger &middot; deletion task topics</text>
+          <text x="190" y="948" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui">acks=all &middot; 7-day retention &middot; replay</text>
+          <text x="190" y="964" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui">partition by (org_id, window_start)</text>
+
+          <text x="530" y="916" text-anchor="middle" fill="#3fb950" font-size="15" font-weight="700" font-family="system-ui">Postgres</text>
+          <text x="530" y="932" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui">rollup_manifest &middot; retention_policy tables</text>
+          <text x="530" y="948" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui">deletion_record &middot; ACID &middot; SELECT FOR UPDATE</text>
+          <text x="530" y="964" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui">partitioned by (org_id, data_type, month)</text>
+
+          <text x="870" y="916" text-anchor="middle" fill="#39d353" font-size="15" font-weight="700" font-family="system-ui">S3 Standard-IA</text>
+          <text x="870" y="932" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui">warm tier &middot; Parquet rollup files</text>
+          <text x="870" y="948" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui">$0.023/GB/month &middot; 11-nines durability</text>
+          <text x="870" y="964" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui">key: /{org_id}/{date}/{HH}/rollup_1m.parquet</text>
+
+          <text x="1210" y="916" text-anchor="middle" fill="#58a6ff" font-size="15" font-weight="700" font-family="system-ui">S3 Glacier</text>
+          <text x="1210" y="932" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui">cold archive &middot; &gt; 13 months old</text>
+          <text x="1210" y="948" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui">$0.004/GB/month &middot; 3-5h retrieval</text>
+          <text x="1210" y="964" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui">deletion via S3 Lifecycle rules</text>
+
+          <line x1="30" y1="980" x2="1370" y2="980" stroke="#21262d" stroke-width="0.5"/>
+
+          <text x="190" y="993" text-anchor="middle" fill="#556068" font-size="11" font-style="italic" font-family="system-ui">if down:</text>
+          <text x="530" y="993" text-anchor="middle" fill="#556068" font-size="11" font-style="italic" font-family="system-ui">if down:</text>
+          <text x="870" y="993" text-anchor="middle" fill="#556068" font-size="11" font-style="italic" font-family="system-ui">if down:</text>
+          <text x="1210" y="993" text-anchor="middle" fill="#556068" font-size="11" font-style="italic" font-family="system-ui">if down:</text>
+
+          <text x="190" y="1009" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui">rollup + deletion triggers pause</text>
+          <text x="190" y="1025" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui">replay from 7-day retained topic on recovery</text>
+
+          <text x="530" y="1009" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui">deletion scheduler pauses (safe: no false deletes)</text>
+          <text x="530" y="1025" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui">workers use cached manifest; ingestion unaffected</text>
+
+          <text x="870" y="1009" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui">warm-tier reads fail; hot-tier fully unaffected</text>
+          <text x="870" y="1025" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui">warm flushes buffer locally; S3 is multi-AZ HA</text>
+
+          <text x="1210" y="1009" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui">cold reads 503; warm + hot unaffected</text>
+          <text x="1210" y="1025" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui">lifecycle deletion pauses; resumes on recovery</text>
+        </svg>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- TECHNOLOGY DECISIONS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="tech">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Technology Decisions</h2>
+        <span class="time-badge">25&ndash;35 min</span>
+      </div>
+
+      <div class="card">
+        <h3>Component Decisions</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Component</th>
+              <th>Choice</th>
+              <th>Why</th>
+              <th>Trade-off</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Rollup state tracking</strong></td>
+              <td>Postgres (rollup_manifest)</td>
+              <td>ACID transactions; reliable status transitions; easy to query for "which windows are pending?"</td>
+              <td>Postgres can become a bottleneck if the rollup manifest grows too large; partition by (org_id, data_type, month) to keep table size manageable</td>
+            </tr>
+            <tr>
+              <td><strong>Rollup trigger</strong></td>
+              <td>Kafka (rollup_tasks topic)</td>
+              <td>Decouples trigger from execution; retryable; exactly-once possible with Kafka transactions</td>
+              <td>Adds ~100ms trigger latency; for hourly rollups this is irrelevant</td>
+            </tr>
+            <tr>
+              <td><strong>Warm tier format</strong></td>
+              <td>Parquet on S3</td>
+              <td>Columnar format; predicate pushdown; column pruning reduces query data transfer; open format (readable with many tools)</td>
+              <td>Parquet write requires buffering a full file in memory before writing; minimum 64 MB buffer per file; not suitable for real-time writes</td>
+            </tr>
+            <tr>
+              <td><strong>Cold tier</strong></td>
+              <td>S3 Glacier Instant Retrieval</td>
+              <td>$0.004/GB/month (37.5&times; cheaper than SSD); instant retrieval (no hours-long restore)</td>
+              <td>Retrieval cost ($0.03/GB); queries on cold data must be infrequent; cache cold query results aggressively (24h TTL)</td>
+            </tr>
+            <tr>
+              <td><strong>GDPR deletion</strong></td>
+              <td>S3 Object Lock + explicit deletion</td>
+              <td>Object Lock prevents accidental deletion during retention window; explicit deletion job handles both GDPR (early delete) and TTL-based deletion</td>
+              <td>S3 Glacier Deep Archive objects have minimum 180-day storage duration; early deletion incurs prorated charges; account for this in GDPR deletion cost estimates</td>
+            </tr>
+            <tr>
+              <td><strong>Deletion safety gate</strong></td>
+              <td>rollup manifest (COMPLETE status + deletion_allowed_after timestamp)</td>
+              <td>Prevents deletion of data before rollup completes; two-phase: complete + wait for safety buffer</td>
+              <td>Safety buffer duration is a policy decision; 1 hour is sufficient to catch rollup failures; shorter = faster reclamation; longer = safer</td>
+            </tr>
+            <tr>
+              <td><strong>Rollup idempotency</strong></td>
+              <td>Idempotent writes (overwrite dest by manifest_id)</td>
+              <td>If rollup worker crashes mid-way and restarts, it re-reads the same source data and writes the same dest; duplicate writes are safe because they produce identical output</td>
+              <td>Must verify: DDSketch merge is deterministic given the same input order; min/max/sum/count are trivially idempotent</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- ZOOM: SAFE DELETION PROTOCOL -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="zoom">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Zoom: Safe Deletion Protocol</h2>
+        <span class="time-badge">35&ndash;50 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Why Naive TTL Deletion Is Unsafe</h3>
+          <ul class="bullets">
+            <li><strong>Naive approach:</strong> delete hot tier data after 15 days using an S3 lifecycle rule. Simple, automatic, no code required.</li>
+            <li><strong>Problem 1:</strong> S3 lifecycle rules delete objects regardless of rollup status. If the rollup worker is behind by 2 days (lag due to an incident), lifecycle rules delete 2 days of unrolled data. Those 2 days are permanently lost from the warm tier.</li>
+            <li><strong>Problem 2:</strong> rollup is not instantaneous. It is a batch job that takes minutes to hours for large orgs. During rollup, both source and destination exist. Deleting source while rollup is in progress corrupts the job.</li>
+            <li><strong>Problem 3:</strong> GDPR deletion must be auditable. S3 lifecycle deletions don't produce per-object deletion records. Compliance audits require proof that specific customer data was deleted on a specific date.</li>
+            <li><strong>Solution:</strong> all deletions go through the deletion pipeline with manifest gating. No S3 lifecycle rules on hot tier data. S3 lifecycle rules are only used for the warm&rarr;cold transition of metadata files (low risk, no rollup dependency).</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Two-Phase Deletion Protocol</h3>
+          <ul class="bullets">
+            <li><strong>Phase 1 &mdash; Gate check:</strong> deletion scheduler queries the rollup manifest for the target window. Condition: all manifest entries for (org_id, data_type, window) must have <code style="color:var(--pink)">status=COMPLETE</code> and <code style="color:var(--pink)">deletion_allowed_after &lt; now()</code>. If any entry is not COMPLETE, skip this window; retry in 1 hour.</li>
+            <li><strong>Phase 2 &mdash; Deletion:</strong> deletion worker receives the task from Kafka. Executes deletion on hot tier storage (S3 DELETE for log shards; TSDB GC for metric chunks). Writes a deletion record to Postgres. Updates the org's storage quota.</li>
+            <li><strong>Safety buffer:</strong> <code style="color:var(--pink)">deletion_allowed_after = rollup completed_at + 1 hour</code>. This allows 1 hour to detect a rollup failure before the source data is gone. If the warm tier write is corrupted, there is 1 hour to detect and re-run rollup before deletion occurs.</li>
+            <li><strong>Idempotency:</strong> if the deletion worker crashes mid-deletion, the task is replayed from Kafka. The worker checks if the S3 object still exists before deleting (S3 DELETE of a non-existent object is a no-op). The deletion record is written with an <code style="color:var(--pink)">ON CONFLICT DO NOTHING</code> clause.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> The two most important properties of the deletion system are: (1) never delete before rollup is verified complete, and (2) make deletion idempotent so crashes are safe. These two properties together mean any failure &mdash; rollup failure, deletion worker crash, network partition &mdash; leaves the system in a state that is either safe (data preserved) or recoverable (retry from Kafka). The alternative &mdash; a deletion system that is not idempotent &mdash; means a crash mid-deletion leaves data in an unknown state: some objects deleted, some not, with no record of which. Idempotency is not an optimization; it is a correctness requirement.
+      </div>
+
+      <div class="grid-2">
+        <div class="tradeoff-item">
+          <h4>Rollup granularity vs. query flexibility</h4>
+          <p style="font-size:13px;color:var(--muted);margin-bottom:8px;font-style:italic">1-minute rollup as the warm tier unit</p>
+          <p class="chose">Chose: Pre-aggregate to 1-minute buckets in warm tier.</p>
+          <p class="gave">Gave up: Cannot answer queries at &lt; 1-minute granularity for data older than 15 days.</p>
+          <p class="when">When acceptable: For SLO dashboards and trend analysis, 1-minute resolution is sufficient. For forensic debugging of a 20-day-old incident, sub-minute granularity would be useful but is not worth the 20&times; storage cost.</p>
+        </div>
+
+        <div class="tradeoff-item">
+          <h4>GDPR early deletion cost</h4>
+          <p style="font-size:13px;color:var(--muted);margin-bottom:8px;font-style:italic">S3 Glacier Deep Archive minimum storage duration</p>
+          <p class="chose">Chose: Store cold-tier data in Glacier Deep Archive ($0.00099/GB/month).</p>
+          <p class="gave">Gave up: GDPR deletion of data stored &lt; 180 days incurs prorated charges (charged as if stored 180 days). Maximum extra cost: 180 days &times; $0.00099/GB &times; deleted bytes.</p>
+          <p class="when">When acceptable: For most customers, GDPR deletion requests come more than 180 days after data creation (data is old when deletion is requested). For customers deleted within 180 days, the prorated charges are factored into the account closure cost.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 5: HARDEN -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="harden">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 5: Harden</h2>
+        <span class="time-badge">50&ndash;55 min</span>
+      </div>
+
+      <div class="card">
+        <h3>Failure Mode Checklist</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Rollup worker crash</strong>
+              <span> &mdash; manifest entry is IN_PROGRESS with rollup_worker_id set. No other worker will pick up this task (distributed lock via manifest). After a configurable timeout (15 minutes), the scheduler marks the manifest entry as FAILED and re-queues the task. Rollup is re-executed from the beginning (idempotent: overwrites the partial warm tier output).</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Rollup lag (worker falls behind)</strong>
+              <span> &mdash; the rollup_tasks Kafka topic accumulates lag. Deletion is automatically blocked for windows without a COMPLETE manifest entry. No data is lost; rollup will eventually catch up. Alert on rollup lag &gt; 1 day; scale up worker pool.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <div class="check-text">
+              <strong>Warm tier S3 write failure</strong>
+              <span> &mdash; rollup compute completes but S3 PUT fails. Manifest status stays IN_PROGRESS. Rollup worker retries the PUT with exponential backoff. After 5 failures, status set to FAILED; task re-queued. Source hot tier data is not deleted until COMPLETE. No data loss.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>GDPR deletion request</strong>
+              <span> &mdash; customer requests deletion of all their data. GDPR handler inserts a priority task into the deletion queue for each tier. Deletion workers process GDPR tasks before TTL-based tasks (higher Kafka partition priority). Completion tracked in the gdpr_deletion_completed_at field. SLA: 30 days.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <div class="check-text">
+              <strong>Concurrent rollup and query</strong>
+              <span> &mdash; a warm tier query reads a Parquet file while the rollup worker is writing a new version of it. S3 does not support atomic updates: the new file is written to a new S3 key (with a new manifest_id as the key suffix) and the manifest record is updated atomically. The query uses the manifest to determine which S3 key is the current COMPLETE version. Old key is GC'd after the manifest update.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Retention policy change (reduction)</strong>
+              <span> &mdash; customer downgrades from enterprise (5-year retention) to pro (15-month retention). Deletion scheduler detects data outside the new retention window on the next run. Schedules deletion for all data in [15 months, 5 years] range. Deletion proceeds through the normal pipeline. Customer is notified before the deletion occurs (7-day warning).</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <div class="check-text">
+              <strong>Storage quota reconciliation drift</strong>
+              <span> &mdash; storage_used_bytes in Redis can drift from actual S3 usage if deletion records are not processed atomically. Nightly reconciliation job: scan all S3 objects for each org, sum byte sizes, compare to Redis counter, reset if drift &gt; 5%.</span>
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Rollup Monitoring</h3>
+          <ul class="bullets">
+            <li>Alert: rollup manifest PENDING entries for any window older than 2 hours.</li>
+            <li>Alert: rollup manifest FAILED entries (immediate; any failure requires investigation).</li>
+            <li>Alert: rollup lag &gt; 6 hours for any org (means deletion will start blocking for that org).</li>
+            <li>Dashboard: per-org rollup lag heatmap; per-tier storage usage vs. quota; rollup throughput (GB/hour processed).</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Cost Monitoring</h3>
+          <ul class="bullets">
+            <li>S3 storage cost tracked per org per tier, per day. Alert on any org exceeding their quota by &gt; 10%.</li>
+            <li>Glacier early deletion charges tracked. Alert if early deletion charges for a billing period exceed $100.</li>
+            <li>Rollup reduction ratio monitored: if a rollup produces a warm tier file that is larger than the source hot tier data (compression ratio &lt; 1:1), that is a bug; alert and investigate.</li>
+            <li>S3 GET request costs monitored per tier: cold tier GETs are $0.03/GB; unexpected spikes indicate a query pattern that should be cached.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 6: WRAP -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="wrap">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 6: Wrap</h2>
+        <span class="time-badge">55&ndash;60 min</span>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <h3>What I'd Ship First</h3>
+          <ul class="bullets">
+            <li>Rollup manifest table in Postgres. Even if rollup is not yet implemented, the manifest schema is the foundation everything else depends on.</li>
+            <li>Simple TTL-based deletion: delete hot tier data after 15 days IF the manifest entry is COMPLETE. No Kafka pipeline yet; cron job is sufficient.</li>
+            <li>1-minute rollup for metrics only (not logs or traces). Establish that rollup compute is correct before adding complexity.</li>
+            <li>Monitoring: manifest status distribution (PENDING / IN_PROGRESS / COMPLETE / FAILED).</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>What I'd Add Next</h3>
+          <ul class="bullets">
+            <li>Kafka-based rollup trigger for reliability and horizontal scaling.</li>
+            <li>Warm-to-cold rollup (1-hour aggregation).</li>
+            <li>Log and trace retention pipelines.</li>
+            <li>Per-tenant retention policy enforcement (beyond the default 15 days).</li>
+            <li>GDPR deletion pipeline.</li>
+            <li>S3 lifecycle rules for warm tier metadata files (safe to use for files that are not in the rollup dependency chain).</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Known Risks</h3>
+          <ul class="bullets">
+            <li>The rollup manifest table grows by 1 row per org per hour per data type. At 10,000 orgs &times; 24 hours &times; 3 data types &times; 365 days = 263 million rows/year. Partition the table by month; archive old COMPLETE rows after 90 days.</li>
+            <li>Parquet file write buffering: requires 64 MB+ per active write per org. At 10,000 orgs writing simultaneously: 640 GB RAM for the rollup worker pool. Use streaming Parquet writers or batch orgs into time-shifted rollup windows to control peak memory.</li>
+            <li>Glacier early deletion fees: if a customer downgrades from enterprise to free and requests deletion of 5 years of Glacier data immediately, the prorated early deletion charge could be significant. Calculate this at downgrade time and surface it as a fee to the customer before processing.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Key design insight:</strong> Retention design is fundamentally about the relationship between three competing constraints: cost (cold storage is cheap but slow), queryability (fast storage is expensive), and safety (never delete data before its rollup is confirmed). The rollup manifest is the artifact that makes all three compatible. Without it, you can only satisfy two: cheap + safe (keep everything, roll it up, but don't delete) or fast + safe (keep everything in hot storage) or cheap + fast (delete immediately, no rollup). The manifest is what lets you say: "data is in cold storage AND queryable AND confirmed safe to delete from the previous tier." That three-way satisfaction is the engineering contribution of this design. Mention it explicitly as the key design insight.
+      </div>
+    </section>
+
+  </main>
+
+  <nav>
+    <h2>Retention &amp; Rollup</h2>
+    <a href="#frame" class="frame">&#x25B8; Frame</a>
+    <a href="#est" class="est">&#x25B8; Estimate</a>
+    <a href="#models" class="sketch">&#x25B8; Data Models</a>
+    <a href="#sketch" class="sketch">&#x25B8; Architecture</a>
+    <a href="#tech" class="sketch">&#x25B8; Technology</a>
+    <a href="#zoom" class="zoom">&#x25B8; Zoom: Deletion</a>
+    <a href="#harden" class="harden">&#x25B8; Harden</a>
+    <a href="#wrap" class="wrap">&#x25B8; Wrap</a>
+  </nav>
+
+</body>
+
+</html>

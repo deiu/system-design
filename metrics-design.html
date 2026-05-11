@@ -1,0 +1,2239 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Metrics Ingestion System Design — Staff Engineer Reference</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --blue: #58a6ff;
+      --green: #3fb950;
+      --orange: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+      --teal: #39d353;
+      --pink: #f778ba;
+      --c-frame: #3498db;
+      --c-est: #27ae60;
+      --c-sketch: #e67e22;
+      --c-zoom: #8e44ad;
+      --c-harden: #e74c3c;
+      --c-wrap: #16a085;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Helvetica, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      display: flex;
+    }
+
+    nav {
+      width: 220px;
+      min-width: 220px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 24px 0;
+      flex-shrink: 0;
+      order: 1;
+    }
+
+    nav h2 {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 0 20px 12px;
+    }
+
+    nav a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 20px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      border-right: 3px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+    }
+
+    nav a:hover {
+      color: var(--text);
+    }
+
+    nav a.frame {
+      border-right-color: var(--c-frame);
+      color: #7fbde8;
+    }
+
+    nav a.est {
+      border-right-color: var(--c-est);
+      color: #6ec47f;
+    }
+
+    nav a.sketch {
+      border-right-color: var(--c-sketch);
+      color: #d9a05a;
+    }
+
+    nav a.zoom {
+      border-right-color: var(--c-zoom);
+      color: #b07dd4;
+    }
+
+    nav a.harden {
+      border-right-color: var(--c-harden);
+      color: #e87c75;
+    }
+
+    nav a.wrap {
+      border-right-color: var(--c-wrap);
+      color: #4dbfa9;
+    }
+
+    main {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .page-header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 32px 48px 28px;
+    }
+
+    .page-header h1 {
+      font-size: 26px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .page-header p {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .header-meta {
+      display: flex;
+      gap: 16px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid;
+    }
+
+    .badge.scale {
+      color: var(--orange);
+      border-color: #5a4010;
+      background: #1f1a0e;
+    }
+
+    .badge.type {
+      color: var(--blue);
+      border-color: #0c2a4a;
+      background: #0d1e33;
+    }
+
+    .badge.time {
+      color: var(--green);
+      border-color: #0d3318;
+      background: #0c1f12;
+    }
+
+    .badge.warn {
+      color: var(--red);
+      border-color: #3a1010;
+      background: #1a0808;
+    }
+
+    section {
+      padding: 40px 48px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    section:last-child {
+      border-bottom: none;
+    }
+
+    .phase-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .phase-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .phase-label h2 {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .phase-label .time-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 22px;
+      margin-bottom: 16px;
+    }
+
+    .card h3 {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+    }
+
+    .scope-box {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.9;
+    }
+
+    .scope-in {
+      color: var(--green);
+    }
+
+    .scope-out {
+      color: var(--red);
+    }
+
+    .scope-key {
+      color: var(--muted);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    th {
+      background: #1c2128;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      padding: 9px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 9px 14px;
+      border-bottom: 1px solid #21262d;
+      vertical-align: top;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    td code {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--pink);
+    }
+
+    .code-block {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.7;
+      overflow-x: auto;
+      margin-bottom: 16px;
+      color: #c9d1d9;
+    }
+
+    .code-block .kw {
+      color: var(--purple);
+    }
+
+    .code-block .ty {
+      color: var(--blue);
+    }
+
+    .code-block .cm {
+      color: var(--muted);
+    }
+
+    .code-block .st {
+      color: var(--green);
+    }
+
+    .code-block .nm {
+      color: var(--orange);
+    }
+
+    ul.bullets {
+      list-style: none;
+      padding: 0;
+      margin-bottom: 16px;
+    }
+
+    ul.bullets li {
+      padding: 5px 0 5px 20px;
+      position: relative;
+      color: var(--text);
+    }
+
+    ul.bullets li::before {
+      content: "▸";
+      position: absolute;
+      left: 0;
+      color: var(--muted);
+    }
+
+    .callout {
+      border-radius: 6px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      border-left: 3px solid;
+      font-size: 13px;
+    }
+
+    .callout.staff {
+      background: #1a1430;
+      border-color: var(--purple);
+      color: #cbb8f5;
+    }
+
+    .callout.warn {
+      background: #1f1a0e;
+      border-color: var(--orange);
+      color: #e8c57a;
+    }
+
+    .callout.info {
+      background: #0d1e33;
+      border-color: var(--blue);
+      color: #8ec5f5;
+    }
+
+    .callout.risk {
+      background: #1e0d0d;
+      border-color: var(--red);
+      color: #f08080;
+    }
+
+    .callout strong {
+      font-weight: 700;
+    }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      text-align: center;
+    }
+
+    .metric-card .val {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--blue);
+      margin-bottom: 4px;
+    }
+
+    .metric-card .lbl {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    .metric-card .sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .tech-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 12px 0;
+      border-bottom: 1px solid #21262d;
+    }
+
+    .tech-row:last-child {
+      border-bottom: none;
+    }
+
+    .tech-name {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--pink);
+      min-width: 150px;
+      padding-top: 1px;
+    }
+
+    .tech-use {
+      color: var(--text);
+      font-size: 13px;
+      flex: 1;
+    }
+
+    .tech-tradeoff {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .checklist {
+      list-style: none;
+      padding: 0;
+    }
+
+    .checklist li {
+      display: flex;
+      gap: 10px;
+      padding: 6px 0;
+      border-bottom: 1px solid #21262d;
+      font-size: 13px;
+    }
+
+    .checklist li:last-child {
+      border-bottom: none;
+    }
+
+    .check-icon {
+      color: var(--green);
+      font-size: 14px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .check-icon.warn {
+      color: var(--orange);
+    }
+
+    .check-text {
+      flex: 1;
+    }
+
+    .check-text strong {
+      color: var(--text);
+    }
+
+    .check-text span {
+      color: var(--muted);
+    }
+
+    .tradeoff-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+    }
+
+    .tradeoff-item h4 {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .tradeoff-item .chose {
+      color: var(--green);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .gave {
+      color: var(--orange);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .when {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .diagram-wrap {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+
+    .schema-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: #0d1117;
+      border-radius: 4px;
+      border-left: 2px solid var(--border);
+    }
+
+    .tier-row {
+      display: flex;
+      gap: 0;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .tier-cell {
+      flex: 1;
+      padding: 14px 16px;
+      border-right: 1px solid var(--border);
+    }
+
+    .tier-cell:last-child {
+      border-right: none;
+    }
+
+    .tier-cell .tier-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 6px;
+    }
+
+    .tier-cell .tier-val {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .tier-cell .tier-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .tier-hot {
+      background: #1a1206;
+    }
+
+    .tier-warm {
+      background: #0d1e14;
+    }
+
+    .tier-cold {
+      background: #0d1520;
+    }
+
+    #frame .phase-dot {
+      background: var(--c-frame);
+    }
+
+    #frame .phase-label h2 {
+      color: #7fbde8;
+    }
+
+    #est .phase-dot {
+      background: var(--c-est);
+    }
+
+    #est .phase-label h2 {
+      color: #6ec47f;
+    }
+
+    #sketch .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #sketch .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #models .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #models .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #tech .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #tech .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #zoom .phase-dot {
+      background: var(--c-zoom);
+    }
+
+    #zoom .phase-label h2 {
+      color: #b07dd4;
+    }
+
+    #harden .phase-dot {
+      background: var(--c-harden);
+    }
+
+    #harden .phase-label h2 {
+      color: #e87c75;
+    }
+
+    #wrap .phase-dot {
+      background: var(--c-wrap);
+    }
+
+    #wrap .phase-label h2 {
+      color: #4dbfa9;
+    }
+
+    @media (max-width: 900px) {
+
+      .grid-2,
+      .grid-3,
+      .metrics-row {
+        grid-template-columns: 1fr;
+      }
+
+      nav {
+        display: none;
+      }
+
+      section {
+        padding: 28px 24px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <main>
+
+    <div class="page-header">
+      <h1>Metrics Ingestion System Design</h1>
+      <p>High-cardinality time-series ingest, tiered storage, and real-time query serving at Datadog scale.</p>
+      <div class="header-meta">
+        <span class="badge scale">1M hosts &middot; 100M points/sec</span>
+        <span class="badge type">Observability Ingest Archetype</span>
+        <span class="badge time">60-minute interview</span>
+        <span class="badge warn">Dominant axis: cardinality, not throughput</span>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 1: FRAME -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="frame">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 1: Frame</h2>
+        <span class="time-badge">0&ndash;5 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Clarifying Questions Asked</h3>
+          <ul class="bullets">
+            <li>What are we optimizing for: ingest throughput, query latency, or retention cost? <strong
+                style="color:var(--blue)">All three, with ingest reliability as the top constraint.</strong></li>
+            <li>Push or pull model? <strong style="color:var(--blue)">Push. Agents run on every host and ship metrics to
+                the backend (Datadog model).</strong></li>
+            <li>How many writers and what is the write rate? <strong style="color:var(--blue)">1M hosts, 1k metrics each
+                at 10-second intervals = 100M points/sec.</strong></li>
+            <li>What metric types? <strong style="color:var(--blue)">Counters, gauges, distributions (histograms). No
+                logs or traces in scope.</strong></li>
+            <li>Retention requirements? <strong style="color:var(--blue)">15 months with rollups. Raw data: 24-48
+                hours.</strong></li>
+            <li>Query latency target? <strong style="color:var(--blue)">p99 under 1 second for 1-hour windows, 5 seconds
+                for multi-day windows.</strong></li>
+            <li>Is this multi-tenant? <strong style="color:var(--blue)">Yes, SaaS. Thousands of tenants, ranging from 10
+                hosts to 100k hosts.</strong></li>
+            <li>What can we drop under load? <strong style="color:var(--blue)">Queries can degrade gracefully. Ingest
+                acks must not be silently dropped; surface 429s to agents for backpressure.</strong></li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Problem Statement + Scope</h3>
+          <div class="scope-box">
+            <div><span class="scope-key">Problem:</span> A multi-tenant system that ingests 100M
+              metric<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;points/sec from agents, stores them with
+              tiered<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rollups for 15 months, and serves
+              sub-second<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dashboard queries.</div>
+            <br>
+            <div><span class="scope-in">&#10003; In scope:</span><br>
+              &nbsp;&nbsp;agent push ingest pipeline<br>
+              &nbsp;&nbsp;TSDB hot storage + rollup workers<br>
+              &nbsp;&nbsp;cold tier (S3 + Parquet)<br>
+              &nbsp;&nbsp;query API + query planner<br>
+              &nbsp;&nbsp;multi-tenant isolation
+            </div>
+            <br>
+            <div><span class="scope-out">&#10007; Out of scope:</span><br>
+              &nbsp;&nbsp;Log ingestion, distributed tracing, APM<br>
+              &nbsp;&nbsp;Alerting evaluation engine (mention, not design)<br>
+              &nbsp;&nbsp;Agent-side buffering implementation<br>
+              &nbsp;&nbsp;Billing and usage metering internals
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> Surface the cardinality question explicitly. "Before I estimate throughput, I
+        want to understand cardinality: how many unique tag combinations per metric? Cardinality is the dominant scaling
+        axis here, not raw points per second. A metric with 10M unique tag sets costs 10x more than a metric with 1M
+        even at identical ingest rates."
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 2: ESTIMATE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="est">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 2: Estimate</h2>
+        <span class="time-badge">5&ndash;10 min</span>
+      </div>
+
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="val">100M/s</div>
+          <div class="lbl">Ingest Rate</div>
+          <div class="sub">1M hosts &times; 1k metrics &divide; 10s</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~1.6 GB/s</div>
+          <div class="lbl">Compressed Throughput</div>
+          <div class="sub">100M &times; 16B (Gorilla)</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~130 TB</div>
+          <div class="lbl">Raw/Day Compressed</div>
+          <div class="sub">1.6 GB/s &times; 86,400</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~50k</div>
+          <div class="lbl">Dashboard QPS</div>
+          <div class="sub">50k sessions &times; 10 widgets &divide; 10s refresh</div>
+        </div>
+      </div>
+
+      <div class="tier-row">
+        <div class="tier-cell tier-hot">
+          <div class="tier-label" style="color:var(--orange)">Hot Tier (0&ndash;48h)</div>
+          <div class="tier-val" style="color:var(--orange)">260 TB</div>
+          <div class="tier-sub">SSD-backed TSDB &middot; raw points &middot; Gorilla compressed</div>
+          <div class="tier-sub">~$0.20/GB/month</div>
+        </div>
+        <div class="tier-cell tier-warm">
+          <div class="tier-label" style="color:var(--green)">Warm Tier (2d&ndash;30d)</div>
+          <div class="tier-val" style="color:var(--green)">~20 TB</div>
+          <div class="tier-sub">1m rollups &middot; 100&times; reduction from raw &middot; TSDB shard</div>
+          <div class="tier-sub">DDSketch for p99 merging</div>
+        </div>
+        <div class="tier-cell tier-cold">
+          <div class="tier-label" style="color:var(--blue)">Cold Tier (30d&ndash;15mo)</div>
+          <div class="tier-val" style="color:var(--blue)">~80 TB</div>
+          <div class="tier-sub">1h rollups &middot; S3 + Parquet &middot; Trino for queries</div>
+          <div class="tier-sub">~$0.02/GB/month (10&times; cheaper than SSD)</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Estimation Table</h3>
+        <table>
+          <tr>
+            <th>Layer</th>
+            <th>Scale</th>
+            <th>Technology</th>
+            <th>Shards / Partitions</th>
+            <th>Replicas</th>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--orange);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data in Transit</td>
+          </tr>
+          <tr>
+            <td>Ingest stream</td>
+            <td style="color:var(--blue)">100M pts/sec &middot; 1.6 GB/s</td>
+            <td><code>Kafka</code></td>
+            <td>~1,024 partitions (series_hash mod N)</td>
+            <td>3</td>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--purple);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest &mdash; Ingester Fleet</td>
+          </tr>
+          <tr>
+            <td>In-memory chunk heads</td>
+            <td style="color:var(--red)">1 TB RAM (1B series &times; 1 KB/head)</td>
+            <td><code>Ingester fleet + WAL on SSD</code></td>
+            <td>100+ nodes (series_hash partitioned)</td>
+            <td>WAL &mdash; Kafka replay on crash</td>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--green);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest &mdash; Storage</td>
+          </tr>
+          <tr>
+            <td>Hot Tier (0&ndash;48h, 10s raw)</td>
+            <td style="color:var(--red)">260 TB (130 TB/day &times; 2)</td>
+            <td><code>SSD-backed TSDB</code></td>
+            <td>260 TB &divide; node capacity (see ref table)</td>
+            <td>3</td>
+          </tr>
+          <tr>
+            <td>Warm Tier (2d&ndash;30d, 1m rollup)</td>
+            <td style="color:var(--orange)">~20 TB</td>
+            <td><code>SSD-backed TSDB</code></td>
+            <td>20 TB &divide; node capacity (see ref table)</td>
+            <td>3</td>
+          </tr>
+          <tr>
+            <td>Cold Tier (30d&ndash;15mo, 1h rollup)</td>
+            <td style="color:var(--green)">~80 TB</td>
+            <td><code>S3 + Parquet / Trino</code></td>
+            <td>n/a (managed object store)</td>
+            <td>3 (S3 default)</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Rollup Math (Why Raw Cannot Be Kept Long-Term)</h3>
+          <table>
+            <tr>
+              <th>Resolution</th>
+              <th>Points per Series/Day</th>
+              <th>Reduction vs Raw</th>
+            </tr>
+            <tr>
+              <td>10s raw</td>
+              <td style="color:var(--red)">8,640</td>
+              <td>1&times; (baseline)</td>
+            </tr>
+            <tr>
+              <td>1m rollup</td>
+              <td style="color:var(--orange)">1,440</td>
+              <td>6&times;</td>
+            </tr>
+            <tr>
+              <td>5m rollup</td>
+              <td style="color:var(--orange)">288</td>
+              <td>30&times;</td>
+            </tr>
+            <tr>
+              <td>1h rollup</td>
+              <td style="color:var(--green)">24</td>
+              <td>360&times;</td>
+            </tr>
+            <tr>
+              <td>1d rollup</td>
+              <td style="color:var(--green)">1</td>
+              <td>8,640&times;</td>
+            </tr>
+          </table>
+          <p style="color:var(--muted);font-size:12px">At 1B unique series, keeping 15 months of 10s raw = ~62 PB
+            (1B &times; 8,640 pts/day &times; 450 days &times; 16B Gorilla). Unworkable. Rollups are mandatory, not optional.</p>
+        </div>
+
+        <div class="card">
+          <h3>Architectural Consequences</h3>
+          <ul class="bullets">
+            <li><strong>1.6 GB/s sustained write</strong> exceeds a single broker. Kafka with ~1024 partitions
+              distributes load across a fleet of ingesters.</li>
+            <li><strong>100M series</strong> at 16B/series in-memory = ~1.6 GB. One ingester can hold an hour of data
+              for a shard. Fleet of 100+ ingesters needed.</li>
+            <li><strong>Cardinality is the real constraint.</strong> 1M hosts &times; 1k metrics/host = 1B unique series
+              (each host adds its <code>host</code> tag, making every (host, metric_name) pair a distinct series). 1B
+              in-memory chunk heads at 1KB overhead each = 1 TB RAM (ingester). Shard aggressively across many
+              ingesters; enforce per-tenant limits.</li>
+            <li><strong>50k dashboard QPS</strong> can be absorbed by a query cache (time-aligned fragments). Without
+              cache, 50k &times; fan-out per query would overwhelm the TSDB.</li>
+            <li><strong>S3 Parquet cold tier</strong> at $0.02/GB reduces 15-month retention cost by ~10&times; vs SSD
+              for warm and cold data.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Sizing Class</h3>
+        <table>
+          <tr><th>Result</th><th>Class</th><th>Implication</th></tr>
+          <tr>
+            <td style="color:var(--muted)">&lt; 1k QPS, &lt; 1 TB</td>
+            <td style="color:var(--green);font-weight:700">Single machine</td>
+            <td>One Postgres, one app server. Do not over-engineer.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">1k&ndash;100k QPS, 1&ndash;100 TB</td>
+            <td style="color:var(--orange);font-weight:700">Small cluster</td>
+            <td>Horizontal app tier, one primary DB + read replicas, basic caching.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">100k&ndash;1M QPS, 100 TB&ndash;1 PB</td>
+            <td style="color:var(--red);font-weight:700">Distributed system</td>
+            <td>Sharding, Kafka, CDN, purpose-built storage.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">&gt; 1M QPS, &gt; 1 PB</td>
+            <td style="color:var(--purple);font-weight:700">Fleet scale</td>
+            <td>Everything distributed, custom storage, multi-region.</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <strong>Cardinality bomb example:</strong> A customer adds <code>request_id</code> as a tag on a high-volume
+        metric. If that metric processes 100k requests/sec, that single tag creates 100k new series every second, each
+        requiring a separate in-memory chunk head. A single misbehaving tenant can exhaust RAM across the ingester
+        fleet. This is a real Datadog failure mode and must be blocked at the edge.
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Infrastructure Reference: Capacity &amp; Throughput per Node</h3>
+        <table>
+          <tr>
+            <th>System</th>
+            <th>Node Storage</th>
+            <th>RAM per Node</th>
+            <th>Write Throughput</th>
+            <th>Read Throughput</th>
+            <th>Key Constraint</th>
+          </tr>
+          <tr>
+            <td><strong>Postgres</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>64&ndash;256 GB</td>
+            <td>1k&ndash;10k writes/sec (ACID + fsync)</td>
+            <td>10k&ndash;100k QPS (indexed)</td>
+            <td>Single writer; read scale via replicas; ~500 connections (use PgBouncer)</td>
+          </tr>
+          <tr>
+            <td><strong>Redis</strong></td>
+            <td>RAM only</td>
+            <td>32&ndash;128 GB usable</td>
+            <td>100k&ndash;500k ops/sec</td>
+            <td>500k&ndash;1M ops/sec</td>
+            <td>RAM is the hard ceiling; single-threaded command loop; Redis Cluster for horizontal scale</td>
+          </tr>
+          <tr>
+            <td><strong>Kafka</strong></td>
+            <td>1&ndash;8 TB disk</td>
+            <td>32&ndash;64 GB (page cache)</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>Partitions are the parallelism unit; max ~4k partitions/broker; throughput scales linearly with brokers</td>
+          </tr>
+          <tr>
+            <td><strong>Cassandra</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>32&ndash;64 GB</td>
+            <td>10k&ndash;100k writes/sec</td>
+            <td>5k&ndash;50k reads/sec</td>
+            <td>Optimized for writes (LSM); reads expensive if not partition-key-aligned; RF=3 typical</td>
+          </tr>
+          <tr>
+            <td><strong>TSDB</strong></td>
+            <td>1&ndash;8 TB SSD</td>
+            <td>32&ndash;128 GB</td>
+            <td>1M&ndash;10M samples/sec</td>
+            <td>100&ndash;1k queries/sec</td>
+            <td>Cardinality is the real limit; ~1 KB RAM per active series; Gorilla ~16 bytes/point</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- DATA MODELS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="models">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Data Models &amp; Schemas</h2>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <h3>Series Identity (Postgres)</h3>
+            <table>
+              <tr>
+                <th>Column</th>
+                <th>Type</th>
+                <th>Constraint / Notes</th>
+              </tr>
+              <tr>
+                <td><code>series_id</code></td>
+                <td>BIGINT</td>
+                <td>PRIMARY KEY, auto-increment</td>
+              </tr>
+              <tr>
+                <td><code>tenant_id</code></td>
+                <td>UUID</td>
+                <td>NOT NULL</td>
+              </tr>
+              <tr>
+                <td><code>metric_name</code></td>
+                <td>TEXT</td>
+                <td>NOT NULL</td>
+              </tr>
+              <tr>
+                <td><code>tag_set</code></td>
+                <td>JSONB</td>
+                <td>NOT NULL; sorted key=value pairs</td>
+              </tr>
+              <tr>
+                <td><code>series_hash</code></td>
+                <td>BIGINT</td>
+                <td>NOT NULL; hash(tenant+metric+sorted_tags)</td>
+              </tr>
+              <tr>
+                <td><code>created_at</code></td>
+                <td>TIMESTAMPTZ</td>
+                <td>DEFAULT NOW()</td>
+              </tr>
+            </table>
+            <div class="schema-note">Unique index on <code>series_hash</code> for O(1) lookup per ingest point.
+              Secondary index on <code>(tenant_id, metric_name)</code> for cardinality enumeration. The inverted tag
+              index (tag_key, tag_value) &rarr; [series_id] lives in the TSDB itself; Postgres holds the authoritative
+              identity and per-tenant cardinality count.</div>
+          </div>
+
+          <div class="card">
+            <h3>Rollup Store Schema (TSDB Shard)</h3>
+            <table>
+              <tr>
+                <th>Field</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>series_hash</code></td>
+                <td>BIGINT</td>
+                <td>Partition key; one partition per series</td>
+              </tr>
+              <tr>
+                <td><code>time_bucket</code></td>
+                <td>TIMESTAMP</td>
+                <td>Hour or day boundary; clustering key</td>
+              </tr>
+              <tr>
+                <td><code>chunk_data</code></td>
+                <td>BYTES</td>
+                <td>Gorilla-compressed raw points, or rollup aggregate (min/max/sum/count/DDSketch)</td>
+              </tr>
+              <tr>
+                <td><code>retention</code></td>
+                <td>ENUM</td>
+                <td>raw &middot; 1m &middot; 5m &middot; 1h &middot; 1d</td>
+              </tr>
+            </table>
+            <div class="schema-note">Physical layout: time-bucketed LSM files on SSD. Access pattern: range scan over
+              <code>(series_hash, time_bucket)</code> for a given [start, end) window. Rollup aggregates replace raw
+              points at compaction time; the retention tier determines which compaction pass applies.</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <h3>In-Memory Chunk Head (Per Ingester)</h3>
+            <table>
+              <tr>
+                <th>Field</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>seriesHash</code></td>
+                <td>uint64</td>
+                <td>Identifies the owning series</td>
+              </tr>
+              <tr>
+                <td><code>firstTS</code></td>
+                <td>int64</td>
+                <td>Epoch ms of first point in chunk</td>
+              </tr>
+              <tr>
+                <td><code>lastTS</code></td>
+                <td>int64</td>
+                <td>Epoch ms of most recent point</td>
+              </tr>
+              <tr>
+                <td><code>compressed</code></td>
+                <td>[]byte</td>
+                <td>Gorilla XOR-delta bit stream; ~2&ndash;16 bytes per point</td>
+              </tr>
+              <tr>
+                <td><code>pointCount</code></td>
+                <td>uint32</td>
+                <td>Points accumulated; seals at 120</td>
+              </tr>
+            </table>
+            <div class="schema-note">One <code>ChunkHead</code> per active series assigned to this ingester shard.
+              Sealed after 2 hours or 120 points, whichever comes first. At 10s scrape interval, 120 points = 20 minutes
+              — the typical flush cycle. WAL entry written to local SSD before any in-memory update for crash safety.
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Monitor Definition (Postgres)</h3>
+            <table>
+              <tr>
+                <th>Column</th>
+                <th>Type</th>
+                <th>Constraint / Notes</th>
+              </tr>
+              <tr>
+                <td><code>monitor_id</code></td>
+                <td>UUID</td>
+                <td>PRIMARY KEY</td>
+              </tr>
+              <tr>
+                <td><code>tenant_id</code></td>
+                <td>UUID</td>
+                <td>NOT NULL</td>
+              </tr>
+              <tr>
+                <td><code>query</code></td>
+                <td>TEXT</td>
+                <td>NOT NULL; metric query DSL</td>
+              </tr>
+              <tr>
+                <td><code>condition</code></td>
+                <td>JSONB</td>
+                <td>NOT NULL; threshold or anomaly type</td>
+              </tr>
+              <tr>
+                <td><code>state</code></td>
+                <td>TEXT</td>
+                <td>NOT NULL; OK / WARN / ALERT / NO_DATA</td>
+              </tr>
+              <tr>
+                <td><code>eval_interval</code></td>
+                <td>INT</td>
+                <td>NOT NULL; seconds</td>
+              </tr>
+              <tr>
+                <td><code>notify_channels</code></td>
+                <td>JSONB</td>
+                <td>email, Slack, PagerDuty handles</td>
+              </tr>
+              <tr>
+                <td><code>updated_at</code></td>
+                <td>TIMESTAMPTZ</td>
+                <td></td>
+              </tr>
+            </table>
+            <div class="schema-note">State transitions use <code>SELECT FOR UPDATE</code> to prevent two evaluator
+              workers from double-firing on the same monitor. The <code>state</code> column is authoritative; concurrent
+              evaluations race on the row lock and only one transition commits.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout warn">
+        <strong>DDSketch for p99 across shards:</strong> Rollups store a DDSketch (not a raw histogram) for each time
+        bucket. Unlike percentiles, DDSketches are mergeble: <code>sketch_shard_1.merge(sketch_shard_2)</code> gives an
+        accurate p99 with error under 1%. Never average percentiles across shards. A p99 of 200ms on shard A and p99 of
+        300ms on shard B does not average to p99 of 250ms; the correct answer requires the underlying sketch.
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 3: ARCHITECTURE SKETCH -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="sketch">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 3: Architecture</h2>
+        <span class="time-badge">10&ndash;25 min</span>
+      </div>
+
+      <div class="diagram-wrap">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 900"
+          style="width:100%;min-width:960px;font-family:system-ui,-apple-system,sans-serif;">
+          <rect width="1140" height="900" fill="#0d1117" />
+
+          <!-- Panel labels -->
+          <text x="15" y="22" font-size="13" font-weight="700" fill="#d29922" letter-spacing="1.5">WRITE PATH</text>
+          <line x1="0" y1="28" x2="555" y2="28" stroke="#2a2200" stroke-width="1" />
+          <text x="572" y="22" font-size="13" font-weight="700" fill="#58a6ff" letter-spacing="1.5">READ PATH</text>
+          <line x1="560" y1="28" x2="1140" y2="28" stroke="#0c2040" stroke-width="1" />
+          <line x1="555" y1="0" x2="555" y2="900" stroke="#21262d" stroke-width="1" stroke-dasharray="4,4" />
+
+          <!-- ═══ WRITE PATH ═══ -->
+
+          <!-- Agents: y=42, h=54 -->
+          <rect x="160" y="42" width="190" height="54" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1" />
+          <text x="255" y="63" text-anchor="middle" font-size="15" font-weight="700" fill="#e6edf3">Monitoring
+            Agents</text>
+          <text x="255" y="81" text-anchor="middle" font-size="12" fill="#8b949e">1M hosts &middot; push model &middot;
+            local buffering</text>
+
+          <!-- Arrow Agents -> Edge Gateway (y1=96, y2=130) -->
+          <line x1="255" y1="96" x2="255" y2="130" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+          <text x="270" y="113" font-size="11" fill="#8b949e">Protobuf/HTTPS</text>
+          <text x="270" y="125" font-size="11" fill="#8b949e">batch 10s, compressed</text>
+
+          <!-- Edge Gateway: y=130, h=66 -->
+          <rect x="120" y="130" width="270" height="66" rx="6" fill="#1c2128" stroke="#d29922" stroke-width="1.5" />
+          <text x="255" y="149" text-anchor="middle" font-size="13" font-weight="700" fill="#d29922">Edge / Intake
+            Gateway</text>
+          <text x="255" y="166" text-anchor="middle" font-size="12" fill="#8b949e">auth &middot; per-tenant rate limit
+            &middot; cardinality check</text>
+          <text x="255" y="181" text-anchor="middle" font-size="12" fill="#8b949e">clock validation &middot; schema
+            enforcement</text>
+
+          <!-- Arrow Edge -> Kafka (y1=196, y2=234) -->
+          <line x1="255" y1="196" x2="255" y2="234" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+          <text x="268" y="218" font-size="11" fill="#8b949e">produce</text>
+
+          <!-- Kafka: y=234, h=60 -->
+          <rect x="80" y="234" width="350" height="60" rx="6" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5" />
+          <text x="255" y="252" text-anchor="middle" font-size="13" font-weight="700" fill="#bc8cff">Kafka:
+            metrics-ingest</text>
+          <text x="255" y="267" text-anchor="middle" font-size="12" fill="#8b949e">1024 partitions &middot; partitioned
+            by hash(tenant_id, metric_name)</text>
+          <text x="255" y="281" text-anchor="middle" font-size="12" fill="#8b949e">acks=1 (metric points) &middot; 7-day
+            retention</text>
+
+          <!-- Arrow Kafka -> Ingester Cluster (y1=294, y2=334) -->
+          <line x1="255" y1="294" x2="255" y2="334" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+          <text x="268" y="317" font-size="11" fill="#8b949e">consume</text>
+
+          <!-- Ingester Cluster: y=334, h=66 -->
+          <rect x="100" y="334" width="310" height="66" rx="6" fill="#1c2128" stroke="#d29922" stroke-width="1.5" />
+          <text x="255" y="353" text-anchor="middle" font-size="13" font-weight="700" fill="#d29922">Ingester
+            Fleet</text>
+          <text x="255" y="370" text-anchor="middle" font-size="12" fill="#8b949e">Gorilla in-memory chunks per series
+            &middot; WAL on local SSD</text>
+          <text x="255" y="385" text-anchor="middle" font-size="12" fill="#8b949e">flush sealed 2h chunks to TSDB shard
+            owner</text>
+
+          <!-- Arrow Ingester -> TSDB Shards (y1=400, y2=450) -->
+          <line x1="200" y1="400" x2="160" y2="450" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+          <text x="126" y="428" font-size="11" fill="#8b949e">gRPC flush</text>
+
+          <!-- WAL annotation: y=345, h=38 -->
+          <line x1="410" y1="367" x2="422" y2="367" stroke="#d29922" stroke-width="1" stroke-dasharray="3,2" />
+          <rect x="422" y="345" width="122" height="38" rx="4" fill="#1a1206" stroke="#d29922" stroke-width="1" />
+          <text x="483" y="360" text-anchor="middle" font-size="11" fill="#d29922">WAL on local SSD</text>
+          <text x="483" y="375" text-anchor="middle" font-size="11" fill="#8b949e">durability boundary</text>
+
+          <!-- TSDB Shards (write): y=450, h=60 -->
+          <rect x="60" y="450" width="220" height="60" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5" />
+          <text x="170" y="469" text-anchor="middle" font-size="13" font-weight="700" fill="#58a6ff">TSDB Hot Shards
+            (0&ndash;48h)</text>
+          <text x="170" y="485" text-anchor="middle" font-size="12" fill="#8b949e">consistent hashing &middot; virtual
+            nodes</text>
+          <text x="170" y="499" text-anchor="middle" font-size="12" fill="#8b949e">3&times; replication across
+            AZs</text>
+
+          <!-- Arrow Ingester -> Rollup Workers (y1=400, y2=450) -->
+          <line x1="310" y1="400" x2="360" y2="450" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Rollup Workers: y=450, h=60 -->
+          <rect x="300" y="450" width="220" height="60" rx="6" fill="#1c2128" stroke="#3fb950" stroke-width="1.5" />
+          <text x="410" y="469" text-anchor="middle" font-size="13" font-weight="700" fill="#3fb950">Rollup
+            Workers</text>
+          <text x="410" y="485" text-anchor="middle" font-size="12" fill="#8b949e">1m / 5m / 1h / 1d aggregations</text>
+          <text x="410" y="499" text-anchor="middle" font-size="12" fill="#8b949e">DDSketch for p99 &middot;
+            sum/min/max/avg/count</text>
+
+          <!-- Arrow Rollup -> S3 Cold (y1=510, y2=572) -->
+          <line x1="410" y1="510" x2="410" y2="572" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+          <text x="422" y="544" font-size="11" fill="#8b949e">Parquet write</text>
+
+          <!-- S3 Cold Tier: y=572, h=54 -->
+          <rect x="290" y="572" width="250" height="54" rx="6" fill="#1c2128" stroke="#39d353" stroke-width="1.5" />
+          <text x="415" y="592" text-anchor="middle" font-size="13" font-weight="700" fill="#39d353">S3 + Parquet (Cold
+            Tier)</text>
+          <text x="415" y="609" text-anchor="middle" font-size="12" fill="#8b949e">keyed by (tenant, time-bucket, shard)
+            &middot; Trino queries</text>
+
+          <!-- Rollup Workers read raw data from TSDB; flow described in text below -->
+
+          <!-- Postgres (series identity): y=572, h=54 -->
+          <rect x="40" y="572" width="200" height="54" rx="6" fill="#1c2128" stroke="#3fb950" stroke-width="1.5" />
+          <text x="140" y="592" text-anchor="middle" font-size="13" font-weight="700" fill="#3fb950">Postgres</text>
+          <text x="140" y="609" text-anchor="middle" font-size="12" fill="#8b949e">monitor defs &middot; tenant config
+            &middot; series registry</text>
+          <line x1="140" y1="510" x2="140" y2="572" stroke="#21262d" stroke-width="1" stroke-dasharray="3,3"
+            marker-end="url(#arrDim)" />
+
+          <!-- ═══ READ PATH ═══ -->
+
+          <!-- Dashboard Client: y=42, h=54 -->
+          <rect x="670" y="42" width="190" height="54" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1" />
+          <text x="765" y="63" text-anchor="middle" font-size="15" font-weight="700" fill="#e6edf3">Dashboard
+            Client</text>
+          <text x="765" y="81" text-anchor="middle" font-size="12" fill="#8b949e">50k concurrent sessions &middot; 10s
+            refresh</text>
+
+          <!-- Arrow -> Query API (y1=96, y2=130) -->
+          <line x1="765" y1="96" x2="765" y2="130" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#arrB)" />
+          <text x="778" y="116" font-size="11" fill="#58a6ff">HTTPS/REST</text>
+
+          <!-- Query API: y=130, h=54 -->
+          <rect x="660" y="130" width="210" height="54" rx="6" fill="#1c2128" stroke="#d29922" stroke-width="1.5" />
+          <text x="765" y="151" text-anchor="middle" font-size="13" font-weight="700" fill="#d29922">Query API</text>
+          <text x="765" y="169" text-anchor="middle" font-size="12" fill="#8b949e">auth &middot; rate limit &middot;
+            parse query DSL</text>
+
+          <!-- Arrow -> Query Planner (y1=184, y2=226) -->
+          <line x1="765" y1="184" x2="765" y2="226" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Query Planner: y=226, h=66 -->
+          <rect x="640" y="226" width="250" height="66" rx="6" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5" />
+          <text x="765" y="245" text-anchor="middle" font-size="13" font-weight="700" fill="#bc8cff">Query
+            Planner</text>
+          <text x="765" y="261" text-anchor="middle" font-size="12" fill="#8b949e">select rollup tier &middot; shard
+            pruning</text>
+          <text x="765" y="276" text-anchor="middle" font-size="12" fill="#8b949e">break into per-shard fragments
+            &middot; rewrite to lowest valid resolution</text>
+
+          <!-- Arrow -> Fragment Executors (y1=292, y2=334) -->
+          <line x1="765" y1="292" x2="765" y2="334" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Fragment Executors: y=334, h=66 -->
+          <rect x="630" y="334" width="270" height="66" rx="6" fill="#1c2128" stroke="#d29922" stroke-width="1.5" />
+          <text x="765" y="353" text-anchor="middle" font-size="13" font-weight="700" fill="#d29922">Fragment
+            Executors</text>
+          <text x="765" y="370" text-anchor="middle" font-size="12" fill="#8b949e">fan out to TSDB shards &middot;
+            partial aggregation</text>
+          <text x="765" y="385" text-anchor="middle" font-size="12" fill="#8b949e">coordinator merges results &middot;
+            apply math functions</text>
+
+          <!-- Query Cache: y=348, h=48 -->
+          <rect x="930" y="348" width="180" height="48" rx="6" fill="#1c2128" stroke="#f85149" stroke-width="1.5" />
+          <text x="1020" y="367" text-anchor="middle" font-size="13" font-weight="700" fill="#f85149">Query Cache</text>
+          <text x="1020" y="384" text-anchor="middle" font-size="12" fill="#8b949e">keyed by (shard, query,
+            time-bucket)</text>
+          <line x1="900" y1="372" x2="930" y2="372" stroke="#30363d" stroke-width="1.5" stroke-dasharray="4,3"
+            marker-end="url(#arrG)" />
+          <text x="905" y="363" font-size="11" fill="#8b949e">check first</text>
+
+          <!-- Arrow Fragment Executors -> TSDB Hot (y1=400, y2=450) -->
+          <line x1="710" y1="400" x2="680" y2="450" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+          <text x="645" y="428" font-size="11" fill="#8b949e">hot range</text>
+          <text x="645" y="441" font-size="11" fill="#8b949e">(0&ndash;48h)</text>
+
+          <!-- Arrow Fragment Executors -> Cold Tier (y1=400, y2=450) -->
+          <line x1="820" y1="400" x2="870" y2="450" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+          <text x="836" y="428" font-size="11" fill="#8b949e">warm/cold</text>
+          <text x="836" y="441" font-size="11" fill="#8b949e">(2d+)</text>
+
+          <!-- TSDB Hot Shards (read side): y=450, h=60 -->
+          <rect x="575" y="450" width="250" height="60" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5" />
+          <text x="700" y="469" text-anchor="middle" font-size="13" font-weight="700" fill="#58a6ff">TSDB Hot
+            Shards</text>
+          <text x="700" y="485" text-anchor="middle" font-size="12" fill="#8b949e">raw points &middot; sub-second
+            scans</text>
+          <text x="700" y="499" text-anchor="middle" font-size="12" fill="#8b949e">bloom filter on tag presence</text>
+
+          <!-- Cold/Warm tier (read): y=450, h=60 -->
+          <rect x="860" y="450" width="250" height="60" rx="6" fill="#1c2128" stroke="#39d353" stroke-width="1.5" />
+          <text x="985" y="469" text-anchor="middle" font-size="13" font-weight="700" fill="#39d353">TSDB Warm /
+            S3+Trino Cold</text>
+          <text x="985" y="485" text-anchor="middle" font-size="12" fill="#8b949e">rollup tiers (1m / 5m / 1h /
+            1d)</text>
+          <text x="985" y="499" text-anchor="middle" font-size="12" fill="#8b949e">seconds-to-minutes for old
+            ranges</text>
+
+          <!-- Response merge: y=544, h=40 -->
+          <line x1="765" y1="400" x2="765" y2="544" stroke="#30363d" stroke-width="1.5" stroke-dasharray="2,2" />
+          <rect x="690" y="544" width="150" height="40" rx="4" fill="#0d1e33" stroke="#58a6ff" stroke-width="1" />
+          <text x="765" y="560" text-anchor="middle" font-size="12" fill="#58a6ff">merged result</text>
+          <text x="765" y="575" text-anchor="middle" font-size="12" fill="#8b949e">post-aggregation math</text>
+          <line x1="765" y1="584" x2="765" y2="616" stroke="#58a6ff" stroke-width="1.5" stroke-dasharray="4,3"
+            marker-end="url(#arrB)" />
+
+          <!-- Alerting note: y=616, h=38 -->
+          <rect x="700" y="616" width="180" height="38" rx="4" fill="#1a0808" stroke="#f85149" stroke-width="1" />
+          <text x="790" y="631" text-anchor="middle" font-size="12" fill="#f85149">Alert Evaluators (pull-based)</text>
+          <text x="790" y="646" text-anchor="middle" font-size="11" fill="#8b949e">query TSDB, evaluate predicates, state
+            machine</text>
+
+          <!-- ═══ SHARED INFRA FOOTER ═══ -->
+          <rect x="20" y="716" width="1100" height="168" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1" />
+          <text x="570" y="733" text-anchor="middle" font-size="15" font-weight="700" fill="#8b949e"
+            letter-spacing="1">SHARED INFRASTRUCTURE</text>
+
+          <!-- Kafka -->
+          <text x="112" y="749" text-anchor="middle" font-size="16" font-weight="700" fill="#bc8cff">Kafka</text>
+          <text x="112" y="763" text-anchor="middle" font-size="13" fill="#6b7880">metrics-ingest topic</text>
+          <text x="112" y="777" text-anchor="middle" font-size="13" fill="#6b7880">1024 partitions · acks=1</text>
+          <text x="112" y="791" text-anchor="middle" font-size="13" fill="#6b7880">7-day retention · replay</text>
+
+          <!-- TSDB Shard Pool -->
+          <text x="295" y="749" text-anchor="middle" font-size="16" font-weight="700" fill="#58a6ff">TSDB Shard
+            Pool</text>
+          <text x="295" y="763" text-anchor="middle" font-size="13" fill="#6b7880">hot + warm tiers · SSD-backed</text>
+          <text x="295" y="777" text-anchor="middle" font-size="13" fill="#6b7880">256 vnodes · W=2 quorum write</text>
+          <text x="295" y="791" text-anchor="middle" font-size="13" fill="#6b7880">3× replicas across AZs</text>
+
+          <!-- S3 + Parquet -->
+          <text x="478" y="749" text-anchor="middle" font-size="16" font-weight="700" fill="#39d353">S3 + Parquet</text>
+          <text x="478" y="763" text-anchor="middle" font-size="13" fill="#6b7880">cold tier · 15-month retention</text>
+          <text x="478" y="777" text-anchor="middle" font-size="13" fill="#6b7880">Trino queries · columnar
+            pruning</text>
+          <text x="478" y="791" text-anchor="middle" font-size="13" fill="#6b7880">10× cheaper than hot SSD</text>
+
+          <!-- Redis -->
+          <text x="661" y="749" text-anchor="middle" font-size="16" font-weight="700" fill="#f85149">Redis</text>
+          <text x="661" y="763" text-anchor="middle" font-size="13" fill="#6b7880">rate limit counters (token
+            bucket)</text>
+          <text x="661" y="777" text-anchor="middle" font-size="13" fill="#6b7880">query cache · cardinality HLL</text>
+          <text x="661" y="791" text-anchor="middle" font-size="13" fill="#6b7880">notification dedup keys (SET
+            NX)</text>
+
+          <!-- Postgres -->
+          <text x="844" y="749" text-anchor="middle" font-size="16" font-weight="700" fill="#3fb950">Postgres</text>
+          <text x="844" y="763" text-anchor="middle" font-size="13" fill="#6b7880">tenant config · monitor defs</text>
+          <text x="844" y="777" text-anchor="middle" font-size="13" fill="#6b7880">series identity registry</text>
+          <text x="844" y="791" text-anchor="middle" font-size="13" fill="#6b7880">ACID · SELECT FOR UPDATE</text>
+
+          <!-- Ingester Fleet -->
+          <text x="1027" y="749" text-anchor="middle" font-size="16" font-weight="700" fill="#d29922">Ingester
+            Fleet</text>
+          <text x="1027" y="763" text-anchor="middle" font-size="13" fill="#6b7880">100+ nodes · Gorilla
+            in-memory</text>
+          <text x="1027" y="777" text-anchor="middle" font-size="13" fill="#6b7880">WAL on local SSD · 2h chunks</text>
+          <text x="1027" y="791" text-anchor="middle" font-size="13" fill="#6b7880">consistent-hash sharding</text>
+
+          <!-- separator -->
+          <line x1="30" y1="806" x2="1110" y2="806" stroke="#21262d" stroke-width="0.5" />
+
+          <!-- if down labels -->
+          <text x="112" y="818" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="295" y="818" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="478" y="818" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="661" y="818" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="844" y="818" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="1027" y="818" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+
+          <!-- mitigation lines -->
+          <text x="112" y="833" text-anchor="middle" font-size="12" fill="#c9a44a">ingest 503s; Edge → dead-letter
+            SQS</text>
+          <text x="112" y="848" text-anchor="middle" font-size="12" fill="#c9a44a">replay from SQS on recovery</text>
+
+          <text x="295" y="833" text-anchor="middle" font-size="12" fill="#c9a44a">executors fall to query cache</text>
+          <text x="295" y="848" text-anchor="middle" font-size="12" fill="#c9a44a">replicas serve reads; WAL + Kafka
+            replay</text>
+
+          <text x="478" y="833" text-anchor="middle" font-size="12" fill="#c9a44a">cold queries fail (data &gt; 30
+            d)</text>
+          <text x="478" y="848" text-anchor="middle" font-size="12" fill="#c9a44a">warm + hot tiers unaffected</text>
+
+          <text x="661" y="833" text-anchor="middle" font-size="12" fill="#c9a44a">rate limiting fails open (abuse
+            risk)</text>
+          <text x="661" y="848" text-anchor="middle" font-size="12" fill="#c9a44a">cache misses → TSDB; Postgres
+            safe</text>
+
+          <text x="844" y="833" text-anchor="middle" font-size="12" fill="#c9a44a">new series registration stalls</text>
+          <text x="844" y="848" text-anchor="middle" font-size="12" fill="#c9a44a">existing ingest ok; monitor eval
+            pauses</text>
+
+          <text x="1027" y="833" text-anchor="middle" font-size="12" fill="#c9a44a">Kafka buffers (7-day window)</text>
+          <text x="1027" y="848" text-anchor="middle" font-size="12" fill="#c9a44a">scale up + replay from Kafka</text>
+
+          <defs>
+            <marker id="arrG" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#30363d" />
+            </marker>
+            <marker id="arrB" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#58a6ff" />
+            </marker>
+            <marker id="arrDim" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#333" />
+            </marker>
+          </defs>
+        </svg>
+      </div>
+
+      <div class="callout info">
+        <strong>Key structural insight:</strong> The write path and read path share the same TSDB shard pool but are
+        served by different fleets. Ingesters write via internal gRPC; query fragment executors read via separate
+        internal gRPC. This prevents a heavy query from blocking an ingester flush and vice versa. The Kafka layer is
+        the durability boundary: if the entire ingester fleet crashes, data can be replayed from Kafka (7-day retention
+        window).
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- TECHNOLOGY CHOICES -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="tech">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Technology Choices</h2>
+      </div>
+
+      <div class="card">
+        <h3>All Components Justified</h3>
+        <div>
+          <div class="tech-row">
+            <div class="tech-name">Kafka</div>
+            <div>
+              <div class="tech-use">Durability boundary between agents and ingesters. Absorbs ingest bursts (agent retry
+                storms, spike events). Enables replay if an ingester fleet crashes. Supports multiple independent
+                consumers (ingester, archive writer, analytics). Partitioned by
+                <code>hash(tenant_id, metric_name)</code> so one series lands on one partition and stays ordered.</div>
+              <div class="tech-tradeoff">Tradeoff: extra network hop adds ~1ms latency. Partition scheme creates hot
+                partitions if one tenant emits at 100x their quota; mitigated by rate limiting at the edge before Kafka.
+              </div>
+            </div>
+          </div>
+          <div class="tech-row">
+            <div class="tech-name">Custom TSDB (Gorilla + LSM)</div>
+            <div>
+              <div class="tech-use">Purpose-built for high-cardinality time-series. Gorilla in-memory compression
+                achieves 10&times; space reduction vs raw floats. Time-bucketed LSM files on SSD for sealed chunks.
+                Inverted tag index for arbitrary tag filter queries. This is the core of Prometheus, Mimir, M3, and
+                Datadog's internal store.</div>
+              <div class="tech-tradeoff">Tradeoff: significant operational complexity. Cassandra could work for simpler
+                read patterns but is 3-5&times; less space-efficient and lacks the inverted tag index needed for
+                arbitrary filter queries. Acceptable cost for a product where storage efficiency is a business
+                constraint.</div>
+            </div>
+          </div>
+          <div class="tech-row">
+            <div class="tech-name">S3 + Parquet (cold)</div>
+            <div>
+              <div class="tech-use">Cold tier for rollup data older than 30 days. Parquet columnar format enables column
+                pruning (read only the time-bucket and value columns, skip tags). 10-50&times; cheaper than SSD-backed
+                TSDB. Trino or Athena runs ad-hoc analytical queries over Parquet files without loading data into memory
+                first.</div>
+              <div class="tech-tradeoff">Tradeoff: query latency is seconds to minutes vs sub-second for hot tier.
+                Acceptable for data older than 30 days where exact interactivity is not expected.</div>
+            </div>
+          </div>
+          <div class="tech-row">
+            <div class="tech-name">Postgres</div>
+            <div>
+              <div class="tech-use">Control plane: tenant configuration, monitor definitions, series identity registry,
+                billing. All low write volume, relational, ACID. Monitor state transitions use
+                <code>SELECT FOR UPDATE</code> to prevent two evaluator workers from double-firing on the same monitor.
+              </div>
+              <div class="tech-tradeoff">Tradeoff: series registry must be sharded per-tenant for cardinality above 100M
+                entries. At 1B series, a single Postgres cannot hold the index in memory without table partitioning.
+              </div>
+            </div>
+          </div>
+          <div class="tech-row">
+            <div class="tech-name">Redis</div>
+            <div>
+              <div class="tech-use">Per-tenant rate limit counters (token bucket, sliding window). Cardinality budget
+                tracking (approximate count per tenant using HyperLogLog). Notification dedup keys <code>SET NX</code>
+                to prevent double-paging on monitor transitions. Query result cache: keyed by
+                <code>(shard_id, query_hash, time_bucket_start)</code>; only completed time buckets are cached (the
+                in-progress minute is always re-fetched from TSDB).</div>
+              <div class="tech-tradeoff">Tradeoff: volatile state; all Redis-held data (rate counters, query cache,
+                cardinality budget) resets on failure. Rate limiting fails open (brief abuse window). Cache misses fall
+                through to TSDB fan-out (higher latency, no data loss). Critical state (monitor definitions, billing)
+                lives in Postgres.</div>
+            </div>
+          </div>
+          <div class="tech-row">
+            <div class="tech-name">Protobuf / gRPC</div>
+            <div>
+              <div class="tech-use">Agent-to-gateway protocol. Protobuf gives 5-10&times; smaller payloads than JSON for
+                numeric time-series data. Agents batch points for 10 seconds, compress, and ship in a single HTTP/2
+                request. Internal gRPC for ingester-to-shard and fragment-executor-to-shard communication.</div>
+              <div class="tech-tradeoff">Tradeoff: requires SDK on agent side. Public-facing endpoint also accepts
+                StatsD (UDP) for compatibility with non-Datadog agents (at-most-once semantics, no ack).</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 4: ZOOM -- TSDB INGESTER LAYER -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="zoom">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 4: Zoom &mdash; TSDB Ingester Layer</h2>
+        <span class="time-badge">25&ndash;35 min</span>
+      </div>
+
+      <p style="color:var(--muted);margin-bottom:20px">
+        "At 100M points/sec, three problems collide in the ingester: raw floats are too large to hold in memory or
+        on disk, in-memory state is lost the moment a process crashes, and a single misconfigured tenant can exhaust
+        RAM across the entire fleet. Gorilla compression and the WAL are the two mechanisms that solve the first two
+        directly — and I suspect that getting these wrong is where most silent data loss at this scale originates.
+        I want to zoom here because this is where I would expect the most consequential trade-offs to surface."
+      </p>
+
+      <div class="grid-2" style="margin-bottom:16px">
+        <div class="card">
+          <h3>Gorilla Compression (How It Works)</h3>
+          <ul class="bullets">
+            <li><strong>Timestamps are nearly redundant at fixed scrape intervals:</strong> at 10s, consecutive
+              timestamps differ by exactly 10s; XOR delta-of-delta collapses the common case to 0 bits. Stored in as
+              little as 1-2 bits per point.</li>
+            <li><strong>Metric values change slowly:</strong> CPU at ~60% shifts by fractions of a percent per scrape;
+              XOR of consecutive float64 values produces many leading zeros, compressed to 1-5 bits per point.</li>
+            <li><strong>Raw storage is physically unworkable at this scale:</strong> Gorilla achieves ~2-16 bytes per
+              point vs 24 bytes raw (int64 + float64). 15-month retention drops from ~3.75 EB to 4-8 PB.</li>
+            <li><strong>An open chunk must live in RAM until it is full:</strong> the "head chunk" is the
+              currently-writing in-memory buffer, sealed after 2 hours or 120 points, then flushed to the TSDB shard
+              owner via gRPC.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Write-Ahead Log (WAL)</h3>
+          <ul class="bullets">
+            <li><strong>In-memory chunks are lost on process crash:</strong> the raw point is appended to a WAL file on
+              local SSD before any in-memory update, so the write is durable even if the process dies mid-update.</li>
+            <li><strong>Restarting from empty memory would lose unsent data:</strong> replaying the WAL on restart
+              recovers all open chunk heads up to the last written point.</li>
+            <li><strong>Committing the Kafka offset before the WAL write would allow silent data loss:</strong> the
+              enforced sequence is (1) read from Kafka, (2) write to WAL, (3) update in-memory chunk, (4) commit Kafka
+              offset. A crash between steps 2 and 4 causes Kafka to replay; WAL dedup prevents double-write.</li>
+            <li><strong>WAL growth is bounded by chunk lifetime:</strong> segments rotate every 2h and are deleted after
+              the corresponding chunk flushes to the TSDB shard. Typical size: ~2-4 GB per ingester node.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Consistent Hashing: Shard Assignment</h3>
+        <ul class="bullets">
+          <li>Each series is assigned to a TSDB shard via <code>hash(series_hash) % ring</code>.</li>
+          <li>Virtual nodes: each physical shard node owns ~100-200 ring segments. When a node is added, only adjacent
+            segments migrate (~1/N of the data, not all data).</li>
+          <li>Replication: each chunk is written to 3 nodes (primary + 2 replicas) across separate AZs using a quorum
+            write (W=2, acknowledge after 2 of 3 confirm).</li>
+          <li>Read quorum: R=1 for dashboard queries (accept stale from any replica). R=2 for alert evaluation (require
+            confirmed data from quorum).</li>
+        </ul>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Cardinality Management (The Real Scaling Constraint)</h3>
+        <table>
+          <tr>
+            <th>Layer</th>
+            <th>Mechanism</th>
+            <th>What It Prevents</th>
+          </tr>
+          <tr>
+            <td>Edge Gateway</td>
+            <td>Per-tenant cardinality budget. Reject new series above limit with HTTP 429.</td>
+            <td>Cardinality explosion reaches Kafka. No noisy-neighbor propagation.</td>
+          </tr>
+          <tr>
+            <td>Edge Gateway</td>
+            <td>Tag value blocklist. High-cardinality tag keys (<code>request_id</code>, <code>trace_id</code>) are
+              rejected or stripped.</td>
+            <td>Single tag multiplying series count by millions.</td>
+          </tr>
+          <tr>
+            <td>Ingester</td>
+            <td>HyperLogLog per tenant tracks approximate distinct series count. Alert at 80% of budget.</td>
+            <td>Gradual cardinality creep going unnoticed until OOM.</td>
+          </tr>
+          <tr>
+            <td>TSDB</td>
+            <td>Separate per-tenant namespaces. One tenant's cardinality spike cannot evict another tenant's hot chunks
+              from memory.</td>
+            <td>Noisy-neighbor OOM cascade across tenants.</td>
+          </tr>
+          <tr>
+            <td>Dashboard</td>
+            <td>Query planner rejects queries that would fan out to &gt;10k series without an explicit override.</td>
+            <td>Runaway "select *" style queries exhausting executor pool.</td>
+          </tr>
+        </table>
+        <div class="callout staff" style="margin-top:12px;margin-bottom:0">
+          <strong>Staff signal:</strong> "The dominant scaling axis here is not points per second; it is unique series
+          count. Throughput scales linearly with ingesters. Cardinality does not: each new series requires a new
+          in-memory chunk head, a new WAL entry, a new index slot. At 1B series &times; 1KB overhead = 1TB RAM.
+          Cardinality is the cost driver and the operational pain point."
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Failure Modes: Ingester Layer</h3>
+        <table>
+          <tr>
+            <th>Failure</th>
+            <th>What Happens</th>
+            <th>Mitigation</th>
+          </tr>
+          <tr>
+            <td>Ingester node crashes</td>
+            <td>In-memory chunks lost; WAL survives on local SSD. Kafka offset not committed for open chunks.</td>
+            <td>Restart: replay WAL. Kafka replays from last committed offset. Replicas serve reads during recovery.
+              Window of data loss: zero (WAL + Kafka replay).</td>
+          </tr>
+          <tr>
+            <td>Kafka consumer lag</td>
+            <td>Ingesters are slow or dead. Agents buffer locally up to N minutes. Beyond buffer, oldest points are
+              dropped.</td>
+            <td>Auto-scale ingesters off lag metric. Alert at 5-minute lag. Documented SLO: agents buffer 20 minutes;
+              anything beyond is declared lost.</td>
+          </tr>
+          <tr>
+            <td>Hot series / hot partition</td>
+            <td>One series (e.g., a noisy customer) dominates a Kafka partition. Single ingester CPU-bound on one
+              partition.</td>
+            <td>Consistent hashing token split for the hot series. Rate limit at edge with 429 to the agent.</td>
+          </tr>
+          <tr>
+            <td>Clock skew (agent sends future timestamps)</td>
+            <td>Future-dated points land in the wrong time bucket. Rollups produce incorrect counts for the current
+              window.</td>
+            <td>Edge Gateway rejects points more than 5 minutes in the future. Accepts up to 1 hour in the past
+              (late-arriving agents). Out-of-window points are silently dropped with a counter increment on a
+              <code>dropped_points_clock_skew</code> metric.</td>
+          </tr>
+          <tr>
+            <td>Schema evolution</td>
+            <td>Old agents emit old Protobuf schema. New fields missing, deprecated fields present.</td>
+            <td>Backwards compatibility maintained for N=3 agent versions. Edge Gateway translates old fields to current
+              schema. Deprecation timeline communicated through agent release notes.</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- ZOOM 2: QUERY LAYER -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="zoom2">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 4 (cont.): Zoom &mdash; Query Layer</h2>
+        <span class="time-badge">35&ndash;45 min</span>
+      </div>
+
+      <p style="color:var(--muted);margin-bottom:20px">
+        "I want to also cover the query layer briefly because the planner's rollup selection and the cache invariant are
+        non-obvious and have a big impact on p99 latency at 50k QPS."
+      </p>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Query Planner: Rollup Tier Selection</h3>
+          <table>
+            <tr>
+              <th>Time Range</th>
+              <th>Selected Tier</th>
+              <th>Rationale</th>
+            </tr>
+            <tr>
+              <td>0&ndash;2h</td>
+              <td style="color:var(--orange)">Raw (TSDB hot)</td>
+              <td>Full resolution needed; raw points available.</td>
+            </tr>
+            <tr>
+              <td>2h&ndash;48h</td>
+              <td style="color:var(--orange)">1m rollup (TSDB hot)</td>
+              <td>Raw too expensive at 48h; 1m sufficient for most dashboards.</td>
+            </tr>
+            <tr>
+              <td>2d&ndash;30d</td>
+              <td style="color:var(--green)">5m or 1h rollup (TSDB warm)</td>
+              <td>Planner picks lowest resolution that fits the display width (auto-downsampling).</td>
+            </tr>
+            <tr>
+              <td>30d&ndash;15mo</td>
+              <td style="color:var(--blue)">1h or 1d rollup (S3/Trino cold)</td>
+              <td>Seconds-to-minutes latency acceptable for long time ranges.</td>
+            </tr>
+          </table>
+          <div class="callout info" style="margin-top:12px;margin-bottom:0">
+            <strong>Auto-downsampling rule:</strong> If the query window would return more than 1,500 points at the
+            requested resolution, the planner rewrites to the next coarser resolution. A 24h query at 10s raw = 8,640
+            points; planner promotes to 1m rollup = 1,440 points. User sees the same chart; query runs 6&times; faster.
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Query Cache Invariant</h3>
+          <ul class="bullets">
+            <li>Cache key: <code>(shard_id, query_hash, time_bucket_start)</code>. Time bucket is aligned to minute/hour
+              boundaries.</li>
+            <li><strong>The invariant:</strong> only completed time buckets are cached. The in-progress minute is never
+              cached because it is still receiving writes.</li>
+            <li>Implication: a query for "last 1 hour" caches 59 complete-minute fragments and always re-fetches the
+              current incomplete minute. Cache hit rate: ~98% for the 59 complete fragments.</li>
+            <li>On shard failover, invalidate by shard token range. Cache entries for other shards remain valid.</li>
+            <li>Cache stampede protection: if 1000 dashboards all request the same fragment simultaneously after a cache
+              miss, only one query is dispatched to the shard; others wait on the single in-flight result (request
+              coalescing).</li>
+            <li><strong>Backing store:</strong> Redis, keyed by <code>(shard_id, query_hash, time_bucket_start)</code>.
+              If Redis fails, all cache entries are cold; queries fall through to full TSDB fan-out (higher latency, no
+              data loss). Redis Sentinel provides HA to minimize this window.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Fan-Out Cost: Shard Pruning</h3>
+        <div class="grid-2">
+          <div>
+            <ul class="bullets">
+              <li>A query with a tag filter (<code>service=auth</code>) should not fan out to all shards. Most shards
+                have no series with that tag.</li>
+              <li><strong>Bloom filter per tag:</strong> each TSDB shard maintains a bloom filter over (tag_key,
+                tag_value) pairs. The planner queries bloom filters before dispatching fragments. Non-matching shards
+                return early without scanning data.</li>
+              <li>Bloom filter false positive rate ~1%: 1% of fragments are dispatched unnecessarily but return empty
+                results quickly.</li>
+              <li>Without bloom filters, a query over 1024 shards costs 1024 fan-out calls. With bloom filters, a tag
+                present on 10% of shards fans out to only ~103 shards (100 true + ~3 false positives).</li>
+            </ul>
+          </div>
+          <div>
+            <div class="code-block"><span class="cm">// Query Planner shard selection</span>
+              <span class="kw">func</span> <span class="ty">PruneShards</span>(
+              shards []<span class="ty">Shard</span>,
+              tagFilters []<span class="ty">TagFilter</span>,
+              ) []<span class="ty">Shard</span> {
+
+              candidates := []<span class="ty">Shard</span>{}
+              <span class="kw">for</span> _, s := <span class="kw">range</span> shards {
+              <span class="cm">// Check bloom filter for each tag filter.</span>
+              <span class="cm">// If ANY filter definitely absent, skip shard.</span>
+              <span class="kw">if</span> s.BloomFilter.MayContainAll(tagFilters) {
+              candidates = <span class="kw">append</span>(candidates, s)
+              }
+              }
+              <span class="kw">return</span> candidates
+              }</code>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 5: HARDEN -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="harden">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 5: Harden</h2>
+        <span class="time-badge">45&ndash;55 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <h3>Reliability</h3>
+            <ul class="checklist">
+              <li>
+                <span class="check-icon">&#x2714;</span>
+                <div class="check-text"><strong>Backpressure path:</strong> <span>Agent buffers locally (20 min) &rarr;
+                    if buffer full, drops oldest points &rarr; Edge Gateway 429 &rarr; agent backs off exponentially.
+                    Kafka consumer lag is the primary pipeline health signal; auto-scale ingesters at lag &gt; 5
+                    minutes.</span></div>
+              </li>
+              <li>
+                <span class="check-icon">&#x2714;</span>
+                <div class="check-text"><strong>Load shedding order:</strong> <span>Oldest data first (stale metric
+                    points are the least valuable), then lowest-priority tenants (free tier before paid), then reject
+                    new series (preserve existing series), then 429 all ingest (last resort). Never silently drop
+                    without a counter.</span></div>
+              </li>
+              <li>
+                <span class="check-icon">&#x2714;</span>
+                <div class="check-text"><strong>Circuit breakers:</strong> <span>Fragment Executor to TSDB shard: serve
+                    from query cache, return partial result with staleness annotation. Query API to Fragment Executor
+                    pool: queue with timeout, return error after 5s. Edge Gateway to Kafka: write to dead-letter SQS,
+                    replay when Kafka recovers. Redis unavailable: rate limiting fails open (brief abuse window); query
+                    cache misses fall through to TSDB; cardinality budget tracking pauses but existing ingest continues.
+                    Postgres unavailable: new series registration stalls; known-series ingest continues unaffected;
+                    monitor state transitions halt and alert evaluation pauses until Postgres recovers. Cold tier
+                    (S3/Trino) unavailable: queries for data older than 30 days return a specific error; warm and hot
+                    tier queries proceed normally.</span></div>
+              </li>
+              <li>
+                <span class="check-icon">&#x2714;</span>
+                <div class="check-text"><strong>Multi-region:</strong> <span>Active-passive with a 30-second failover
+                    SLO. Ingest writes to the local region; cross-region replication is async (5-10s lag). Failover: DNS
+                    cutover to passive region; recent data (within replication lag) is declared lost. Archive (S3 CRR)
+                    is always in sync.</span></div>
+              </li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3>Consistency Model</h3>
+            <table>
+              <tr>
+                <th>Component</th>
+                <th>Model</th>
+                <th>Staleness Budget</th>
+              </tr>
+              <tr>
+                <td>Monitor state transitions</td>
+                <td style="color:var(--green)">Strong</td>
+                <td>Zero (Postgres SELECT FOR UPDATE)</td>
+              </tr>
+              <tr>
+                <td>Tenant config, billing</td>
+                <td style="color:var(--green)">Strong</td>
+                <td>Zero (Postgres)</td>
+              </tr>
+              <tr>
+                <td>Ingest acknowledgment</td>
+                <td style="color:var(--orange)">WAL-durable</td>
+                <td>Data durable on WAL; visible after chunk seal (max 2h, typical ~20min at 10s scrape)</td>
+              </tr>
+              <tr>
+                <td>Dashboard query results</td>
+                <td style="color:var(--orange)">Eventual</td>
+                <td>Up to 60s (cache TTL for current minute)</td>
+              </tr>
+              <tr>
+                <td>Cardinality budget counter</td>
+                <td style="color:var(--orange)">Approximate</td>
+                <td>HyperLogLog ±2% error (acceptable for a budget)</td>
+              </tr>
+            </table>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <h3>Multi-tenancy &amp; Isolation</h3>
+            <ul class="checklist">
+              <li>
+                <span class="check-icon">&#x2714;</span>
+                <div class="check-text"><strong>Rate limiting at Edge:</strong> <span>Token bucket per
+                    <code>tenant_id</code> in Redis. Ingest: up to 10M points/sec per tenant. Excess: HTTP 429 with
+                    <code>Retry-After</code>. Agent backs off and drains local buffer.</span></div>
+              </li>
+              <li>
+                <span class="check-icon">&#x2714;</span>
+                <div class="check-text"><strong>Dedicated capacity:</strong> <span>Tenants above 100k hosts get
+                    dedicated Kafka consumer groups and dedicated TSDB shard ranges. Their traffic never contends with
+                    the shared pool. Top 50 tenants are physically isolated.</span></div>
+              </li>
+              <li>
+                <span class="check-icon">&#x2714;</span>
+                <div class="check-text"><strong>Query concurrency limits:</strong> <span>Max 20 concurrent fragment
+                    executor threads per tenant. A tenant running a pathological query (all series, all time) cannot
+                    exhaust the executor pool for other tenants. Excess queries queue with a 10s timeout.</span></div>
+              </li>
+              <li>
+                <span class="check-icon">&#x2714;</span>
+                <div class="check-text"><strong>Bulkhead pattern:</strong> <span>TSDB shard memory is partitioned by
+                    tenant class. A large-tenant cardinality explosion cannot evict a small-tenant's hot series from the
+                    shared LRU cache. Separate memory pools with hard limits.</span></div>
+              </li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3>Observability of the Observability System</h3>
+            <ul class="checklist">
+              <li>
+                <span class="check-icon">&#x2714;</span>
+                <div class="check-text"><strong>Key metrics:</strong> <span><code>ingest_points_per_second</code>,
+                    <code>kafka_consumer_lag_seconds</code>, <code>ingester_chunk_head_count</code> (proxy for
+                    cardinality), <code>tsdb_query_p99_ms</code>, <code>cache_hit_rate</code>.</span></div>
+              </li>
+              <li>
+                <span class="check-icon">&#x2714;</span>
+                <div class="check-text"><strong>SLO early warning:</strong> <span>Cache hit rate below 95% is an early
+                    warning for query latency SLO breach. Kafka lag above 2 minutes is an early warning for ingest
+                    freshness SLO breach.</span></div>
+              </li>
+              <li>
+                <span class="check-icon">&#x2714;</span>
+                <div class="check-text"><strong>Synthetic canary:</strong> <span>Every 30 seconds, a canary agent emits
+                    a synthetic metric with a known value. A canary monitor verifies it is queryable within 60 seconds.
+                    If not, pages the on-call. This is the end-to-end test of the entire pipeline.</span></div>
+              </li>
+              <li>
+                <span class="check-icon">&#x2714;</span>
+                <div class="check-text"><strong>Who watches the watcher:</strong> <span>The monitoring system uses a
+                    separate, simpler out-of-band watchdog in a different region that does not depend on Kafka or the
+                    TSDB. It sends a heartbeat over a different channel (e.g., S3-based, or a dedicated tiny cluster).
+                    If the main monitoring pipeline goes silent, the watchdog pages.</span></div>
+              </li>
+              <li>
+                <span class="check-icon">&#x2714;</span>
+                <div class="check-text"><strong>Per-boundary latency:</strong> <span>Every RPC is labeled with
+                    <code>source_service</code>, <code>destination_service</code>, <code>operation</code>,
+                    <code>status_code</code>. Latency recorded at both caller and callee. Enables drill-down from total
+                    p99 &rarr; fragment executor p99 &rarr; specific shard p99.</span></div>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Alerting System: Correctness Properties</h3>
+        <div class="grid-3">
+          <div>
+            <div
+              style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:8px">
+              State Machine</div>
+            <p>Monitor states: OK &rarr; WARN &rarr; ALERT &rarr; NO_DATA. Transitions stored in Postgres with
+              <code>SELECT FOR UPDATE</code>. Flapping suppression: N consecutive breaches to enter ALERT, M consecutive
+              recoveries to exit. Prevents alert storms on jittery metrics.</p>
+          </div>
+          <div>
+            <div
+              style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:8px">
+              Double-Page Prevention</div>
+            <p>Notification dedup key = <code>(monitor_id, transition_id)</code> stored in Redis with
+              <code>SET NX</code> and 24h TTL. Even if two evaluator workers race and both see the ALERT transition,
+              only one can set the dedup key and dispatch the notification. PagerDuty Events API accepts a
+              <code>dedup_key</code> natively.</p>
+          </div>
+          <div>
+            <div
+              style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:8px">
+              TSDB Lag / NO_DATA</div>
+            <p>If the TSDB returns no data for a query window (pipeline lag, or the metric stopped emitting), the
+              monitor transitions to NO_DATA rather than OK. NO_DATA is a distinct state; it can itself be configured to
+              trigger an alert. Prevents silent failures from masking as "all clear".</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> "There is a classic failure mode worth naming: the monitoring system monitors
+        everything except itself. My answer is a separate out-of-band watchdog that does not share any infrastructure
+        with the main pipeline. It is simpler, has no Kafka, and watches a single metric: the heartbeat of the main
+        evaluator fleet. If the main system goes silent, the watchdog pages independently. This is the 'who watches the
+        watcher' answer."
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 6: WRAP -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="wrap">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 6: Wrap</h2>
+        <span class="time-badge">55&ndash;60 min</span>
+      </div>
+
+      <div class="grid-3" style="margin-bottom:20px">
+        <div class="tradeoff-item">
+          <h4>Custom TSDB vs. Cassandra</h4>
+          <div class="chose">&#x2714; Chose: custom TSDB (Gorilla + LSM + inverted index)</div>
+          <div class="gave">&#x2205; Gave up: operational simplicity of a managed store. Custom TSDB requires
+            significant engineering investment.</div>
+          <div class="when">Would switch to Cassandra if: cardinality is below 10M unique series, tag filter queries are
+            few, and engineering capacity for custom storage is unavailable.</div>
+        </div>
+        <div class="tradeoff-item">
+          <h4>Push vs. Pull Ingest</h4>
+          <div class="chose">&#x2714; Chose: push (agent sends to backend)</div>
+          <div class="gave">&#x2205; Gave up: automatic health signal from scrape failures. In pull (Prometheus), a
+            scrape failure means the target is down. In push, a missing metric could mean agent crash or network
+            partition.</div>
+          <div class="when">Would add a pull-compatible scraping sidecar if customers need Prometheus-compatible
+            workflows. Push wins for ephemeral workloads and NAT environments.</div>
+        </div>
+        <div class="tradeoff-item">
+          <h4>acks=1 for Metric Ingest</h4>
+          <div class="chose">&#x2714; Chose: Kafka acks=1 (leader acknowledges, not all replicas)</div>
+          <div class="gave">&#x2205; Gave up: the ~1-second window of data that could be lost if the leader crashes
+            before replication. A dropped metric point is interpolated away; acceptable for telemetry.</div>
+          <div class="when">Would switch to acks=all for: alert state transitions, billing-grade usage counters, any
+            data where loss has a financial or correctness consequence.</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>What I Did Not Cover</h3>
+        <table>
+          <tr>
+            <th>Skipped Area</th>
+            <th>Why It Is the Next Hard Problem</th>
+          </tr>
+          <tr>
+            <td>Log ingestion pipeline</td>
+            <td>Separate deep dive. Key difference: logs are variable-length, full-text indexed (Lucene shards), and the
+              dominant cost is index amplification (1.5-3&times;), not storage. Parquet cold tier pattern is the same.
+            </td>
+          </tr>
+          <tr>
+            <td>Distributed tracing</td>
+            <td>Sampling is the central trade-off (head vs tail vs hybrid). Tail-based sampling requires routing all
+              spans of one trace to the same processor, which adds routing complexity not present in metrics.</td>
+          </tr>
+          <tr>
+            <td>Alerting evaluation engine (deep dive)</td>
+            <td>Pull vs push evaluator design, streaming evaluation with Flink, the "who watches the watcher" problem in
+              full detail.</td>
+          </tr>
+          <tr>
+            <td>Multi-region active-active</td>
+            <td>Conflict resolution for monitor state across regions. Metrics data plane can be eventual; monitor state
+              requires strong consistency, which breaks with active-active unless you accept brief double-paging on
+              failover.</td>
+          </tr>
+          <tr>
+            <td>Dashboard query layer: materialized views</td>
+            <td>Pre-computed aggregations for the most common dashboards. Trade-off: fast reads vs write amplification
+              vs inflexibility when requirements change.</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="card" style="margin-bottom:20px">
+        <h3>Open Risks</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon warn">&#x26A0;</span>
+            <div class="check-text">
+              <strong>Cardinality explosion on free-tier tenant:</strong> <span>A misconfigured agent adds a
+                high-cardinality tag. Budget check fires and blocks new series, but 100k series may have already been
+                created. Recovery: retroactive tag stripping and series tombstoning, which requires a compaction pass
+                over the ingester WAL and TSDB chunks. Window of impact: until compaction completes (minutes to hours
+                depending on chunk size).</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#x26A0;</span>
+            <div class="check-text">
+              <strong>Cold Trino query latency:</strong> <span>Queries over multi-month ranges hit S3 + Parquet via
+                Trino. If a tenant queries 15 months of data with a wide tag filter, Trino scan time is minutes.
+                Mitigation: per-tenant query timeout (60s), mandatory time bound enforcement in the query planner, and a
+                cost estimator that refuses queries above a data-scan threshold without an explicit override
+                flag.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#x26A0;</span>
+            <div class="check-text">
+              <strong>Cache stampede on TSDB shard restart:</strong> <span>When a shard node restarts after a failure,
+                all cache entries for its token range are invalid. If 1000 dashboards query the same shard
+                simultaneously, the shard receives 1000 concurrent misses. Mitigation: request coalescing at the
+                Fragment Executor (one in-flight query per unique fragment; others wait on the result).
+                Stale-while-revalidate for non-critical dashboard widgets.</span>
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="callout staff">
+        <strong>Closing statement (say this out loud):</strong> "I designed a multi-tenant metrics ingestion system for
+        100M points/sec. The key trade-offs were: a custom TSDB with Gorilla compression over a general-purpose store
+        because storage efficiency is a first-class business constraint at this scale; tiered rollups over raw retention
+        because keeping 15 months of 10s data is physically unworkable; and acks=1 on Kafka for ingest because a dropped
+        metric point is interpolated away, while monitor state uses acks=all. The dominant scaling axis is cardinality,
+        not throughput, and the main defensive layer is the per-tenant cardinality budget enforced at the edge. What I
+        did not cover: log ingestion, distributed tracing, and the alerting deep dive. Any area you would like me to go
+        deeper on?"
+      </div>
+    </section>
+
+  </main>
+
+  <nav>
+    <h2>Metrics Ingestion</h2>
+    <a href="#frame" class="frame">&#x25B8; Frame</a>
+    <a href="#est" class="est">&#x25B8; Estimate</a>
+    <a href="#models" class="sketch">&#x25B8; Data Models</a>
+    <a href="#sketch" class="sketch">&#x25B8; Architecture</a>
+    <a href="#tech" class="sketch">&#x25B8; Technology</a>
+    <a href="#zoom" class="zoom">&#x25B8; Zoom: Ingester</a>
+    <a href="#zoom2" class="zoom">&#x25B8; Zoom: Query Layer</a>
+    <a href="#harden" class="harden">&#x25B8; Harden</a>
+    <a href="#wrap" class="wrap">&#x25B8; Wrap</a>
+  </nav>
+
+</body>
+
+</html>

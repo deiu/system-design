@@ -1,0 +1,1643 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Log Aggregation System Design &mdash; Staff Engineer Reference</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --blue: #58a6ff;
+      --green: #3fb950;
+      --orange: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+      --teal: #39d353;
+      --pink: #f778ba;
+      --c-frame: #3498db;
+      --c-est: #27ae60;
+      --c-sketch: #e67e22;
+      --c-zoom: #8e44ad;
+      --c-harden: #e74c3c;
+      --c-wrap: #16a085;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Helvetica, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      display: flex;
+    }
+
+    nav {
+      width: 220px;
+      min-width: 220px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 24px 0;
+      flex-shrink: 0;
+      order: 1;
+    }
+
+    nav h2 {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 0 20px 12px;
+    }
+
+    nav a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 20px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      border-right: 3px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+    }
+
+    nav a:hover {
+      color: var(--text);
+    }
+
+    nav a.frame {
+      border-right-color: var(--c-frame);
+      color: #7fbde8;
+    }
+
+    nav a.est {
+      border-right-color: var(--c-est);
+      color: #6ec47f;
+    }
+
+    nav a.sketch {
+      border-right-color: var(--c-sketch);
+      color: #d9a05a;
+    }
+
+    nav a.zoom {
+      border-right-color: var(--c-zoom);
+      color: #b07dd4;
+    }
+
+    nav a.harden {
+      border-right-color: var(--c-harden);
+      color: #e87c75;
+    }
+
+    nav a.wrap {
+      border-right-color: var(--c-wrap);
+      color: #4dbfa9;
+    }
+
+    main {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .page-header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 32px 48px 28px;
+    }
+
+    .page-header h1 {
+      font-size: 26px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .page-header p {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .header-meta {
+      display: flex;
+      gap: 16px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid;
+    }
+
+    .badge.scale {
+      color: var(--orange);
+      border-color: #5a4010;
+      background: #1f1a0e;
+    }
+
+    .badge.type {
+      color: var(--blue);
+      border-color: #0c2a4a;
+      background: #0d1e33;
+    }
+
+    .badge.time {
+      color: var(--green);
+      border-color: #0d3318;
+      background: #0c1f12;
+    }
+
+    .badge.warn {
+      color: var(--red);
+      border-color: #3a1010;
+      background: #1a0808;
+    }
+
+    section {
+      padding: 40px 48px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    section:last-child {
+      border-bottom: none;
+    }
+
+    .phase-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .phase-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .phase-label h2 {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .phase-label .time-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 22px;
+      margin-bottom: 16px;
+    }
+
+    .card h3 {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+    }
+
+    .scope-box {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.9;
+    }
+
+    .scope-in {
+      color: var(--green);
+    }
+
+    .scope-out {
+      color: var(--red);
+    }
+
+    .scope-key {
+      color: var(--muted);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    th {
+      background: #1c2128;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      padding: 9px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 9px 14px;
+      border-bottom: 1px solid #21262d;
+      vertical-align: top;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    td code {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--pink);
+    }
+
+    .code-block {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.7;
+      overflow-x: auto;
+      margin-bottom: 16px;
+      color: #c9d1d9;
+    }
+
+    .code-block .kw {
+      color: var(--purple);
+    }
+
+    .code-block .ty {
+      color: var(--blue);
+    }
+
+    .code-block .cm {
+      color: var(--muted);
+    }
+
+    .code-block .st {
+      color: var(--green);
+    }
+
+    .code-block .nm {
+      color: var(--orange);
+    }
+
+    ul.bullets {
+      list-style: none;
+      padding: 0;
+      margin-bottom: 16px;
+    }
+
+    ul.bullets li {
+      padding: 5px 0 5px 20px;
+      position: relative;
+      color: var(--text);
+    }
+
+    ul.bullets li::before {
+      content: "▸";
+      position: absolute;
+      left: 0;
+      color: var(--muted);
+    }
+
+    .callout {
+      border-radius: 6px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      border-left: 3px solid;
+      font-size: 13px;
+    }
+
+    .callout.staff {
+      background: #1a1430;
+      border-color: var(--purple);
+      color: #cbb8f5;
+    }
+
+    .callout.warn {
+      background: #1f1a0e;
+      border-color: var(--orange);
+      color: #e8c57a;
+    }
+
+    .callout.info {
+      background: #0d1e33;
+      border-color: var(--blue);
+      color: #8ec5f5;
+    }
+
+    .callout.risk {
+      background: #1e0d0d;
+      border-color: var(--red);
+      color: #f08080;
+    }
+
+    .callout strong {
+      font-weight: 700;
+    }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      text-align: center;
+    }
+
+    .metric-card .val {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--blue);
+      margin-bottom: 4px;
+    }
+
+    .metric-card .lbl {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    .metric-card .sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .tech-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 12px 0;
+      border-bottom: 1px solid #21262d;
+    }
+
+    .tech-row:last-child {
+      border-bottom: none;
+    }
+
+    .tech-name {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--pink);
+      min-width: 150px;
+      padding-top: 1px;
+    }
+
+    .tech-use {
+      color: var(--text);
+      font-size: 13px;
+      flex: 1;
+    }
+
+    .tech-tradeoff {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .checklist {
+      list-style: none;
+      padding: 0;
+    }
+
+    .checklist li {
+      display: flex;
+      gap: 10px;
+      padding: 6px 0;
+      border-bottom: 1px solid #21262d;
+      font-size: 13px;
+    }
+
+    .checklist li:last-child {
+      border-bottom: none;
+    }
+
+    .check-icon {
+      color: var(--green);
+      font-size: 14px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .check-icon.warn {
+      color: var(--orange);
+    }
+
+    .check-text {
+      flex: 1;
+    }
+
+    .check-text strong {
+      color: var(--text);
+    }
+
+    .check-text span {
+      color: var(--muted);
+    }
+
+    .tradeoff-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+    }
+
+    .tradeoff-item h4 {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .tradeoff-item .chose {
+      color: var(--green);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .gave {
+      color: var(--orange);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .when {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .diagram-wrap {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+
+    .schema-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: #0d1117;
+      border-radius: 4px;
+      border-left: 2px solid var(--border);
+    }
+
+    .tier-row {
+      display: flex;
+      gap: 0;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .tier-cell {
+      flex: 1;
+      padding: 14px 16px;
+      border-right: 1px solid var(--border);
+    }
+
+    .tier-cell:last-child {
+      border-right: none;
+    }
+
+    .tier-cell .tier-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 6px;
+    }
+
+    .tier-cell .tier-val {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .tier-cell .tier-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .tier-hot {
+      background: #1a1206;
+    }
+
+    .tier-warm {
+      background: #0d1e14;
+    }
+
+    .tier-cold {
+      background: #0d1520;
+    }
+
+    #frame .phase-dot {
+      background: var(--c-frame);
+    }
+
+    #frame .phase-label h2 {
+      color: #7fbde8;
+    }
+
+    #est .phase-dot {
+      background: var(--c-est);
+    }
+
+    #est .phase-label h2 {
+      color: #6ec47f;
+    }
+
+    #sketch .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #sketch .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #models .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #models .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #tech .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #tech .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #zoom .phase-dot {
+      background: var(--c-zoom);
+    }
+
+    #zoom .phase-label h2 {
+      color: #b07dd4;
+    }
+
+    #harden .phase-dot {
+      background: var(--c-harden);
+    }
+
+    #harden .phase-label h2 {
+      color: #e87c75;
+    }
+
+    #wrap .phase-dot {
+      background: var(--c-wrap);
+    }
+
+    #wrap .phase-label h2 {
+      color: #4dbfa9;
+    }
+
+    @media (max-width: 900px) {
+
+      .grid-2,
+      .grid-3,
+      .metrics-row {
+        grid-template-columns: 1fr;
+      }
+
+      nav {
+        display: none;
+      }
+
+      section {
+        padding: 28px 24px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <main>
+
+    <div class="page-header">
+      <h1>Log Aggregation System Design</h1>
+      <p>Real-time log collection, indexing, and querying at petabyte scale. Staff Engineer reference.</p>
+      <div class="header-meta">
+        <span class="badge scale">Fleet scale &middot; 500TB/day</span>
+        <span class="badge type">Log Pipeline Archetype</span>
+        <span class="badge time">60-minute interview</span>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 1: FRAME -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="frame">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 1: Frame</h2>
+        <span class="time-badge">0&ndash;5 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Clarifying Questions Asked</h3>
+          <ul class="bullets">
+            <li>What is the primary use case: search, alerting, compliance archiving, or all three? <strong style="color:var(--blue)">All three, but search is the primary SLA.</strong></li>
+            <li>What is ingestion volume? <strong style="color:var(--blue)">500 TB/day raw, peaks at 3&times; average (&asymp;18 MB/s avg, &asymp;54 MB/s peak).</strong></li>
+            <li>What is the query latency target? <strong style="color:var(--blue)">p99 full-text query under 2 seconds for the last 24 hours.</strong></li>
+            <li>Who are the tenants? <strong style="color:var(--blue)">Multi-tenant SaaS: 10,000 organizations, largest emits 10 TB/day.</strong></li>
+            <li>What is the retention requirement? <strong style="color:var(--blue)">Hot (searchable): 15 days. Warm (queryable by scan): 6 months. Cold (archived): 7 years.</strong></li>
+            <li>Are structured fields expected? <strong style="color:var(--blue)">JSON logs with known fields (host, service, level, timestamp). Free-text message field also indexed.</strong></li>
+            <li>Can ingestion be lossy? <strong style="color:var(--blue)">No. All logs must be durably stored. Index can lag but must eventually be consistent.</strong></li>
+            <li>Multi-region? <strong style="color:var(--blue)">Yes. EU and US regions, no cross-region query required.</strong></li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Problem Statement + Scope</h3>
+          <div class="scope-box">
+            <div><span class="scope-key">Problem:</span> A multi-tenant system to ingest, durably store,<br>
+              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;index, and serve full-text queries over 500<br>
+              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;TB/day of structured logs.</div>
+            <br>
+            <div><span class="scope-in">&#10003; In scope:</span><br>
+              &nbsp;&nbsp;log ingestion (agents + Kafka)<br>
+              &nbsp;&nbsp;field extraction + normalization<br>
+              &nbsp;&nbsp;inverted index construction<br>
+              &nbsp;&nbsp;full-text and field filter queries<br>
+              &nbsp;&nbsp;retention + tiering to cold storage
+            </div>
+            <br>
+            <div><span class="scope-out">&#10007; Out of scope:</span><br>
+              &nbsp;&nbsp;anomaly detection<br>
+              &nbsp;&nbsp;log-based metrics derivation<br>
+              &nbsp;&nbsp;ML classification<br>
+              &nbsp;&nbsp;real-time streaming joins
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> Ask who owns durability vs. queryability. Logs written to Kafka are durable; logs in the index are queryable. These are separate guarantees. Separating them lets you say: "If the indexer falls behind, ingestion keeps working and we index retroactively once caught up." This is a production-ops insight interviewers want at Staff level.
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 2: ESTIMATE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="est">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 2: Estimate</h2>
+        <span class="time-badge">5&ndash;10 min</span>
+      </div>
+
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="val">5.8 GB/s</div>
+          <div class="lbl">Avg Ingest</div>
+          <div class="sub">500TB &divide; 86,400</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">17.4 GB/s</div>
+          <div class="lbl">Peak Ingest</div>
+          <div class="sub">3&times; avg</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">&asymp;2k</div>
+          <div class="lbl">Avg Query QPS</div>
+          <div class="sub">20M queries/day &divide; 86,400</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">&asymp;50 TB</div>
+          <div class="lbl">Index Size/Day</div>
+          <div class="sub">10% of raw, after compression</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Estimation Table</h3>
+        <table>
+          <tr>
+            <th>Layer</th>
+            <th>Scale</th>
+            <th>Technology</th>
+            <th>Shards / Partitions</th>
+            <th>Replicas</th>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--orange);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data in Transit</td>
+          </tr>
+          <tr>
+            <td>Ingest stream</td>
+            <td style="color:var(--blue)">5.8 GB/s avg &middot; 17.4 GB/s peak</td>
+            <td><code>Kafka</code></td>
+            <td>20+ partitions per tenant bucket (explicit)</td>
+            <td>3</td>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--green);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest</td>
+          </tr>
+          <tr>
+            <td>Hot tier (raw &middot; 15d)</td>
+            <td style="color:var(--red)">7.5 PB</td>
+            <td><code>S3</code></td>
+            <td>n/a (object store)</td>
+            <td>3 (S3 default)</td>
+          </tr>
+          <tr>
+            <td>Search index (15d)</td>
+            <td style="color:var(--orange)">~750 TB (50 TB/day &times; 15)</td>
+            <td><code>SSD (LSM-style)</code></td>
+            <td>750 TB &divide; node SSD (see ref table)</td>
+            <td>2</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Storage Sizing</h3>
+          <table>
+            <tr>
+              <th>Component</th>
+              <th>Size</th>
+            </tr>
+            <tr>
+              <td>Raw/day</td>
+              <td style="color:var(--orange)">500 TB</td>
+            </tr>
+            <tr>
+              <td>With 2&times; replication</td>
+              <td style="color:var(--orange)">1 PB/day</td>
+            </tr>
+            <tr>
+              <td>Hot tier (15 days raw)</td>
+              <td style="color:var(--red)">7.5 PB</td>
+            </tr>
+            <tr>
+              <td>Warm tier (6 months compressed)</td>
+              <td style="color:var(--green)">&asymp;18 PB (at 20:1 compression)</td>
+            </tr>
+            <tr>
+              <td>Index (15 days)</td>
+              <td style="color:var(--blue)">&asymp;750 TB (50 TB/day &times; 15)</td>
+            </tr>
+            <tr>
+              <td>Per-log record size</td>
+              <td style="color:var(--muted)">&asymp;500 B average (after field extraction)</td>
+            </tr>
+            <tr>
+              <td>Log records/day</td>
+              <td style="color:var(--purple)">&asymp;1 trillion (500 TB &divide; 500 B)</td>
+            </tr>
+          </table>
+        </div>
+
+        <div class="card">
+          <h3>Architectural Consequences</h3>
+          <ul class="bullets">
+            <li><strong>5.8 GB/s average ingest</strong> cannot go to a single broker; need a Kafka cluster with 20+ partitions per tenant bucket.</li>
+            <li><strong>7.5 PB hot tier</strong> mandates object storage (S3/GCS); local SSDs only for the index and hot-path cache.</li>
+            <li><strong>1 trillion log records/day:</strong> inverted index must be append-only and written in sorted-run files (LSM-style); no random updates.</li>
+            <li><strong>Largest tenant emits 10 TB/day</strong> &rarr; per-tenant rate limits mandatory; a single bad tenant can saturate the pipeline.</li>
+            <li><strong>Sizing class: Fleet scale</strong> (&gt;1M QPS equivalent ingest, &gt;1 PB). Custom storage, dedicated index shards per tenant shard.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Sizing Class</h3>
+        <table>
+          <tr><th>Result</th><th>Class</th><th>Implication</th></tr>
+          <tr>
+            <td style="color:var(--muted)">&lt; 1k QPS, &lt; 1 TB</td>
+            <td style="color:var(--green);font-weight:700">Single machine</td>
+            <td>One Postgres, one app server. Do not over-engineer.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">1k&ndash;100k QPS, 1&ndash;100 TB</td>
+            <td style="color:var(--orange);font-weight:700">Small cluster</td>
+            <td>Horizontal app tier, one primary DB + read replicas, basic caching.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">100k&ndash;1M QPS, 100 TB&ndash;1 PB</td>
+            <td style="color:var(--red);font-weight:700">Distributed system</td>
+            <td>Sharding, Kafka, CDN, purpose-built storage.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">&gt; 1M QPS, &gt; 1 PB</td>
+            <td style="color:var(--purple);font-weight:700">Fleet scale</td>
+            <td>Everything distributed, custom storage, multi-region.</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <strong>Two-number method:</strong> 500 TB/day at 500 B/record. That gives 1 trillion records/day. Divide by 86,400 for 11.6M records/sec. That number alone rules out any relational database and forces an LSM-tree index with append-only writes. Estimation that doesn't force a decision is just arithmetic.
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Infrastructure Reference: Capacity &amp; Throughput per Node</h3>
+        <table>
+          <tr>
+            <th>System</th>
+            <th>Node Storage</th>
+            <th>RAM per Node</th>
+            <th>Write Throughput</th>
+            <th>Read Throughput</th>
+            <th>Key Constraint</th>
+          </tr>
+          <tr>
+            <td><strong>Postgres</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>64&ndash;256 GB</td>
+            <td>1k&ndash;10k writes/sec (ACID + fsync)</td>
+            <td>10k&ndash;100k QPS (indexed)</td>
+            <td>Single writer; read scale via replicas; ~500 connections (use PgBouncer)</td>
+          </tr>
+          <tr>
+            <td><strong>Redis</strong></td>
+            <td>RAM only</td>
+            <td>32&ndash;128 GB usable</td>
+            <td>100k&ndash;500k ops/sec</td>
+            <td>500k&ndash;1M ops/sec</td>
+            <td>RAM is the hard ceiling; single-threaded command loop; Redis Cluster for horizontal scale</td>
+          </tr>
+          <tr>
+            <td><strong>Kafka</strong></td>
+            <td>1&ndash;8 TB disk</td>
+            <td>32&ndash;64 GB (page cache)</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>Partitions are the parallelism unit; max ~4k partitions/broker; throughput scales linearly with brokers</td>
+          </tr>
+          <tr>
+            <td><strong>Cassandra</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>32&ndash;64 GB</td>
+            <td>10k&ndash;100k writes/sec</td>
+            <td>5k&ndash;50k reads/sec</td>
+            <td>Optimized for writes (LSM); reads expensive if not partition-key-aligned; RF=3 typical</td>
+          </tr>
+          <tr>
+            <td><strong>TSDB</strong></td>
+            <td>1&ndash;8 TB SSD</td>
+            <td>32&ndash;128 GB</td>
+            <td>1M&ndash;10M samples/sec</td>
+            <td>100&ndash;1k queries/sec</td>
+            <td>Cardinality is the real limit; ~1 KB RAM per active series; Gorilla ~16 bytes/point</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- DATA MODELS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="models">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Data Models &amp; Schemas</h2>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <h3>Kafka: log_events Topic</h3>
+            <table>
+              <tr>
+                <th>Field</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>timestamp</code></td>
+                <td>int64</td>
+                <td>Unix nanoseconds; monotonic per agent</td>
+              </tr>
+              <tr>
+                <td><code>org_id</code></td>
+                <td>string</td>
+                <td>partition key for tenant isolation</td>
+              </tr>
+              <tr>
+                <td><code>host</code></td>
+                <td>string</td>
+                <td>indexed field</td>
+              </tr>
+              <tr>
+                <td><code>service</code></td>
+                <td>string</td>
+                <td>indexed field</td>
+              </tr>
+              <tr>
+                <td><code>level</code></td>
+                <td>string</td>
+                <td>indexed field (INFO/WARN/ERROR)</td>
+              </tr>
+              <tr>
+                <td><code>message</code></td>
+                <td>string</td>
+                <td>full-text indexed; not stored verbatim in index</td>
+              </tr>
+              <tr>
+                <td><code>extra_fields</code></td>
+                <td>map[string]string</td>
+                <td>additional structured fields, indexed dynamically</td>
+              </tr>
+              <tr>
+                <td><code>raw_line</code></td>
+                <td>bytes</td>
+                <td>original log line; stored to S3, not in index</td>
+              </tr>
+            </table>
+            <div class="schema-note">Agent batches 1,000 log lines before publishing. Kafka partition key = <code>org_id</code>. This ensures all logs for one tenant land in one partition group, enabling per-tenant rate limiting at the consumer level.</div>
+          </div>
+
+          <div class="card">
+            <h3>Inverted Index: Term &rarr; Posting List (Conceptual)</h3>
+            <table>
+              <tr>
+                <th>Term</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>term</code></td>
+                <td>string</td>
+                <td>normalized token (lowercased, stemmed for message; exact for fields)</td>
+              </tr>
+              <tr>
+                <td><code>org_id</code></td>
+                <td>string</td>
+                <td>tenancy isolation: separate index shard per org</td>
+              </tr>
+              <tr>
+                <td><code>posting_list</code></td>
+                <td>[]PostingEntry</td>
+                <td>sorted by (timestamp, log_id); stored in SST files</td>
+              </tr>
+              <tr>
+                <td><code>PostingEntry</code></td>
+                <td>struct</td>
+                <td>{log_id: uint64, timestamp: int64, file_ref: {s3_key, offset, length}}</td>
+              </tr>
+            </table>
+            <div class="schema-note">Index stores only the posting list and a minimal record (timestamp + S3 pointer). The raw log line is always fetched from S3 at query time. Index size stays 10% of raw because message tokens are deduplicated across records.</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <h3>S3 Object Layout (Log Storage)</h3>
+            <table>
+              <tr>
+                <th>Component</th>
+                <th>Value</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td>Bucket layout</td>
+                <td><code>s3://logs/{org_id}/{date}/{hour}/{shard_id}.log.zst</code></td>
+                <td>sharded by tenant + time</td>
+              </tr>
+              <tr>
+                <td>File format</td>
+                <td>line-delimited JSON, zstd compressed</td>
+                <td>128 MB target file size</td>
+              </tr>
+              <tr>
+                <td>Manifest file</td>
+                <td><code>s3://logs/{org_id}/{date}/manifest.json</code></td>
+                <td>lists all shard files + byte range index</td>
+              </tr>
+              <tr>
+                <td>Field index file</td>
+                <td><code>s3://logs/{org_id}/{date}/field_index.bin</code></td>
+                <td>columnar field values for filter pushdown</td>
+              </tr>
+              <tr>
+                <td>Retention marker</td>
+                <td><code>x-amz-tagging: tier=hot/warm/cold</code></td>
+                <td>drives S3 lifecycle policies</td>
+              </tr>
+            </table>
+            <div class="schema-note">128 MB target file size balances S3 PUT cost (fewer, larger objects) against query scan cost (can skip entire files using manifest byte-range index). Field index file enables predicate pushdown: filter by <code>service=payments</code> before decompressing the full log file.</div>
+          </div>
+
+          <div class="card">
+            <h3>Query Request Schema</h3>
+            <table>
+              <tr>
+                <th>Field</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>org_id</code></td>
+                <td>string</td>
+                <td>mandatory; enforced at API gateway</td>
+              </tr>
+              <tr>
+                <td><code>query</code></td>
+                <td>string</td>
+                <td>full-text or field:value filter (e.g., <code>level:ERROR AND service:checkout</code>)</td>
+              </tr>
+              <tr>
+                <td><code>time_range</code></td>
+                <td>[int64, int64]</td>
+                <td>start/end Unix ns; max range = retention window</td>
+              </tr>
+              <tr>
+                <td><code>limit</code></td>
+                <td>int</td>
+                <td>max 1,000 results per page</td>
+              </tr>
+              <tr>
+                <td><code>cursor</code></td>
+                <td>string</td>
+                <td>opaque pagination token (encodes last seen timestamp + log_id)</td>
+              </tr>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 3: ARCHITECTURE SKETCH -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="sketch">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 3: Architecture</h2>
+        <span class="time-badge">10&ndash;25 min</span>
+      </div>
+
+      <div class="diagram-wrap">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 940"
+          style="width:100%;min-width:960px;font-family:system-ui,-apple-system,sans-serif;">
+          <rect width="1400" height="900" fill="#0d1117" />
+
+          <!-- Panel labels -->
+          <text x="15" y="22" font-size="13" font-weight="700" fill="#d29922" letter-spacing="1.5">WRITE PATH</text>
+          <line x1="0" y1="28" x2="680" y2="28" stroke="#2a2200" stroke-width="1" />
+          <text x="715" y="22" font-size="13" font-weight="700" fill="#58a6ff" letter-spacing="1.5">READ PATH</text>
+          <line x1="700" y1="28" x2="1400" y2="28" stroke="#0c2040" stroke-width="1" />
+          <line x1="695" y1="0" x2="695" y2="900" stroke="#21262d" stroke-width="1" stroke-dasharray="4,4" />
+
+          <defs>
+            <marker id="arrG" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#30363d" />
+            </marker>
+            <marker id="arrB" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#58a6ff" />
+            </marker>
+            <marker id="arrP" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#bc8cff" />
+            </marker>
+            <marker id="arrT" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#39d353" />
+            </marker>
+          </defs>
+
+          <!-- ═══ WRITE PATH ═══ -->
+
+          <!-- Log Agent: y=50, h=54 -->
+          <rect x="210" y="50" width="220" height="54" rx="4" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5" />
+          <text x="320" y="72" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">Log Agent</text>
+          <text x="320" y="89" text-anchor="middle" font-size="12" fill="#8b949e">Filebeat / DD Agent / custom SDK</text>
+
+          <!-- Arrow Agent -> Kafka -->
+          <line x1="320" y1="104" x2="320" y2="140" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+          <text x="334" y="126" font-size="12" fill="#8b949e">batch 1k records</text>
+
+          <!-- Kafka Cluster: y=140, h=66 -->
+          <rect x="100" y="140" width="440" height="66" rx="4" fill="#1c2128" stroke="#d29922" stroke-width="1.5" />
+          <text x="320" y="162" text-anchor="middle" font-size="13" font-weight="700" fill="#d29922">Kafka Cluster</text>
+          <text x="320" y="179" text-anchor="middle" font-size="12" fill="#8b949e">partitioned by org_id &middot; 20 partitions/tenant-bucket &middot; 7-day retention</text>
+          <text x="320" y="196" text-anchor="middle" font-size="12" fill="#8b949e">durability boundary: offset committed only after SST flush</text>
+
+          <!-- Arrow Kafka -> Indexer Service (left branch) -->
+          <line x1="210" y1="206" x2="155" y2="258" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Arrow Kafka -> S3 Writer (right branch) -->
+          <line x1="430" y1="206" x2="485" y2="258" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Indexer Service: y=258, h=66 -->
+          <rect x="30" y="258" width="250" height="66" rx="4" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5" />
+          <text x="155" y="280" text-anchor="middle" font-size="13" font-weight="700" fill="#bc8cff">Indexer Service</text>
+          <text x="155" y="297" text-anchor="middle" font-size="12" fill="#8b949e">extracts fields, tokenizes message</text>
+          <text x="155" y="312" text-anchor="middle" font-size="12" fill="#8b949e">writes posting lists to local RocksDB</text>
+
+          <!-- S3 Writer: y=258, h=66 -->
+          <rect x="360" y="258" width="250" height="66" rx="4" fill="#1c2128" stroke="#39d353" stroke-width="1.5" />
+          <text x="485" y="280" text-anchor="middle" font-size="13" font-weight="700" fill="#39d353">S3 Writer</text>
+          <text x="485" y="297" text-anchor="middle" font-size="12" fill="#8b949e">batches 128 MB, zstd compresses</text>
+          <text x="485" y="312" text-anchor="middle" font-size="12" fill="#8b949e">writes manifest + field_index.bin</text>
+
+          <!-- Arrow Indexer -> Index SST Merger -->
+          <line x1="155" y1="324" x2="155" y2="374" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+          <text x="170" y="353" font-size="12" fill="#8b949e">async flush</text>
+
+          <!-- Arrow S3 Writer -> S3 Storage -->
+          <line x1="485" y1="324" x2="485" y2="374" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+          <text x="499" y="353" font-size="12" fill="#8b949e">sequential write</text>
+
+          <!-- Index SST Merger: y=374, h=66 -->
+          <rect x="30" y="374" width="250" height="66" rx="4" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5" />
+          <text x="155" y="396" text-anchor="middle" font-size="13" font-weight="700" fill="#bc8cff">Index SST Merger</text>
+          <text x="155" y="413" text-anchor="middle" font-size="12" fill="#8b949e">compacts RocksDB L0 &rarr; L1</text>
+          <text x="155" y="428" text-anchor="middle" font-size="12" fill="#8b949e">flushes sealed SST files to index store</text>
+
+          <!-- S3 Raw Storage: y=374, h=66 -->
+          <rect x="360" y="374" width="250" height="66" rx="4" fill="#1c2128" stroke="#39d353" stroke-width="1.5" />
+          <text x="485" y="396" text-anchor="middle" font-size="13" font-weight="700" fill="#39d353">S3 (Raw Log Storage)</text>
+          <text x="485" y="413" text-anchor="middle" font-size="12" fill="#8b949e">s3://logs/{org_id}/{date}/{hour}/</text>
+          <text x="485" y="428" text-anchor="middle" font-size="12" fill="#8b949e">zstd compressed &middot; 128 MB objects</text>
+
+          <!-- Arrow SST Merger -> Index Store -->
+          <line x1="155" y1="440" x2="155" y2="490" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Index Store: y=490, h=66 -->
+          <rect x="20" y="490" width="500" height="66" rx="4" fill="#1c2128" stroke="#d29922" stroke-width="1.5" />
+          <text x="270" y="512" text-anchor="middle" font-size="13" font-weight="700" fill="#d29922">Index Store (Elasticsearch / custom RocksDB-based)</text>
+          <text x="270" y="529" text-anchor="middle" font-size="12" fill="#8b949e">inverted index &middot; per-(org_id, day) shard &middot; SST files on SSD</text>
+          <text x="270" y="546" text-anchor="middle" font-size="12" fill="#8b949e">term &rarr; (timestamp, log_id, s3_key, offset, length) posting lists</text>
+
+          <!-- ═══ READ PATH ═══ -->
+
+          <!-- Query API: y=50, h=54 -->
+          <rect x="890" y="50" width="220" height="54" rx="4" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5" />
+          <text x="1000" y="72" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">Query API</text>
+          <text x="1000" y="89" text-anchor="middle" font-size="12" fill="#8b949e">validates org_id &middot; parses query &middot; applies time range</text>
+
+          <!-- Arrow Query API -> Query Planner -->
+          <line x1="1000" y1="104" x2="1000" y2="140" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Query Planner: y=140, h=66 -->
+          <rect x="760" y="140" width="480" height="66" rx="4" fill="#1c2128" stroke="#d29922" stroke-width="1.5" />
+          <text x="1000" y="162" text-anchor="middle" font-size="13" font-weight="700" fill="#d29922">Query Planner</text>
+          <text x="1000" y="179" text-anchor="middle" font-size="12" fill="#8b949e">splits query into: index lookup (terms) + field filter</text>
+          <text x="1000" y="196" text-anchor="middle" font-size="12" fill="#8b949e">selects shards by time range &middot; issues parallel sub-queries</text>
+
+          <!-- Arrow Planner -> Index Shard Router -->
+          <line x1="880" y1="206" x2="840" y2="258" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Arrow Planner -> S3 Scan Worker -->
+          <line x1="1120" y1="206" x2="1160" y2="258" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Index Shard Router: y=258, h=54 -->
+          <rect x="720" y="258" width="240" height="54" rx="4" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5" />
+          <text x="840" y="279" text-anchor="middle" font-size="13" font-weight="700" fill="#bc8cff">Index Shard Router</text>
+          <text x="840" y="296" text-anchor="middle" font-size="12" fill="#8b949e">selects shards covering time range</text>
+
+          <!-- S3 Scan Worker: y=258, h=54 -->
+          <rect x="1080" y="258" width="260" height="54" rx="4" fill="#1c2128" stroke="#39d353" stroke-width="1.5" />
+          <text x="1210" y="279" text-anchor="middle" font-size="13" font-weight="700" fill="#39d353">S3 Scan Worker</text>
+          <text x="1210" y="296" text-anchor="middle" font-size="12" fill="#8b949e">field-only filters; reads field_index.bin</text>
+
+          <!-- Arrow Shard Router -> Index Shards -->
+          <line x1="840" y1="312" x2="840" y2="358" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Arrow S3 Scan -> S3 field index -->
+          <line x1="1210" y1="312" x2="1210" y2="358" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Index Shards: y=358, h=66 -->
+          <rect x="710" y="358" width="260" height="66" rx="4" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5" />
+          <text x="840" y="380" text-anchor="middle" font-size="13" font-weight="700" fill="#bc8cff">Index Shards</text>
+          <text x="840" y="397" text-anchor="middle" font-size="12" fill="#8b949e">n shards, &asymp;1 TB each</text>
+          <text x="840" y="412" text-anchor="middle" font-size="12" fill="#8b949e">RocksDB + SST files</text>
+
+          <!-- S3 field_index.bin: y=358, h=66 -->
+          <rect x="1080" y="358" width="260" height="66" rx="4" fill="#1c2128" stroke="#39d353" stroke-width="1.5" />
+          <text x="1210" y="380" text-anchor="middle" font-size="13" font-weight="700" fill="#39d353">S3 (field_index.bin)</text>
+          <text x="1210" y="397" text-anchor="middle" font-size="12" fill="#8b949e">columnar field values</text>
+          <text x="1210" y="412" text-anchor="middle" font-size="12" fill="#8b949e">predicate pushdown without decompress</text>
+
+          <!-- Arrow both -> Result Merger -->
+          <line x1="840" y1="424" x2="960" y2="478" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+          <line x1="1210" y1="424" x2="1060" y2="478" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Result Merger: y=478, h=66 -->
+          <rect x="820" y="478" width="410" height="66" rx="4" fill="#1c2128" stroke="#d29922" stroke-width="1.5" />
+          <text x="1025" y="500" text-anchor="middle" font-size="13" font-weight="700" fill="#d29922">Result Merger</text>
+          <text x="1025" y="517" text-anchor="middle" font-size="12" fill="#8b949e">merges posting lists &middot; fetches raw lines from S3</text>
+          <text x="1025" y="532" text-anchor="middle" font-size="12" fill="#8b949e">ranks by timestamp &middot; paginates with cursor</text>
+
+          <!-- Arrow Merger -> Response Cache -->
+          <line x1="1025" y1="544" x2="1025" y2="582" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Response Cache: y=582, h=54 -->
+          <rect x="870" y="582" width="310" height="54" rx="4" fill="#1c2128" stroke="#f85149" stroke-width="1.5" />
+          <text x="1025" y="604" text-anchor="middle" font-size="13" font-weight="700" fill="#f85149">Response Cache (Redis)</text>
+          <text x="1025" y="621" text-anchor="middle" font-size="12" fill="#8b949e">cache identical queries for 30s &middot; key = hash(query AST, time_range, org_id)</text>
+
+          <!-- Arrow Cache -> Client -->
+          <line x1="1025" y1="636" x2="1025" y2="672" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Client: y=672, h=40 -->
+          <rect x="920" y="672" width="210" height="40" rx="4" fill="#1c2128" stroke="#30363d" stroke-width="1" />
+          <text x="1025" y="697" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">Client</text>
+
+          <!-- Shared footer -->
+          <rect x="20" y="730" width="1360" height="198" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1" />
+          <text x="700" y="748" text-anchor="middle" font-size="13" font-weight="700" fill="#8b949e" letter-spacing="1">SHARED INFRASTRUCTURE</text>
+
+          <text x="160" y="766" text-anchor="middle" font-size="15" font-weight="700" fill="#d29922">Kafka</text>
+          <text x="160" y="782" text-anchor="middle" font-size="12" fill="#6b7880">log_events topic</text>
+          <text x="160" y="798" text-anchor="middle" font-size="12" fill="#6b7880">20 partitions/tenant &middot; acks=all</text>
+          <text x="160" y="814" text-anchor="middle" font-size="12" fill="#6b7880">7-day retention &middot; replay</text>
+
+          <text x="400" y="766" text-anchor="middle" font-size="15" font-weight="700" fill="#bc8cff">Index Store</text>
+          <text x="400" y="782" text-anchor="middle" font-size="12" fill="#6b7880">per-(org_id, day) shards</text>
+          <text x="400" y="798" text-anchor="middle" font-size="12" fill="#6b7880">RocksDB + LSM SST files</text>
+          <text x="400" y="814" text-anchor="middle" font-size="12" fill="#6b7880">1 TB/shard on SSD</text>
+
+          <text x="640" y="766" text-anchor="middle" font-size="15" font-weight="700" fill="#39d353">S3 (Raw + Index)</text>
+          <text x="640" y="782" text-anchor="middle" font-size="12" fill="#6b7880">raw logs + field_index.bin</text>
+          <text x="640" y="798" text-anchor="middle" font-size="12" fill="#6b7880">zstd compressed &middot; 128 MB objects</text>
+          <text x="640" y="814" text-anchor="middle" font-size="12" fill="#6b7880">S3 lifecycle: hot &rarr; warm &rarr; cold</text>
+
+          <text x="880" y="766" text-anchor="middle" font-size="15" font-weight="700" fill="#f85149">Redis</text>
+          <text x="880" y="782" text-anchor="middle" font-size="12" fill="#6b7880">query result cache (30s TTL)</text>
+          <text x="880" y="798" text-anchor="middle" font-size="12" fill="#6b7880">per-org rate limit counters</text>
+          <text x="880" y="814" text-anchor="middle" font-size="12" fill="#6b7880">fails open if unavailable</text>
+
+          <text x="1120" y="766" text-anchor="middle" font-size="15" font-weight="700" fill="#58a6ff">Indexer Fleet</text>
+          <text x="1120" y="782" text-anchor="middle" font-size="12" fill="#6b7880">horizontal scale via Kafka partitions</text>
+          <text x="1120" y="798" text-anchor="middle" font-size="12" fill="#6b7880">offset committed after SST flush</text>
+          <text x="1120" y="814" text-anchor="middle" font-size="12" fill="#6b7880">50 partitions/tenant pre-provisioned</text>
+
+          <text x="1330" y="766" text-anchor="middle" font-size="15" font-weight="700" fill="#3fb950">API Gateway</text>
+          <text x="1330" y="782" text-anchor="middle" font-size="12" fill="#6b7880">org_id JWT validation</text>
+          <text x="1330" y="798" text-anchor="middle" font-size="12" fill="#6b7880">query window enforcement</text>
+          <text x="1330" y="814" text-anchor="middle" font-size="12" fill="#6b7880">400 on out-of-range requests</text>
+
+          <line x1="30" y1="828" x2="1370" y2="828" stroke="#21262d" stroke-width="0.5"/>
+
+          <text x="160" y="841" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="400" y="841" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="640" y="841" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="880" y="841" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="1120" y="841" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="1330" y="841" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+
+          <text x="160" y="857" text-anchor="middle" font-size="12" fill="#c9a44a">ingest stops; indexers drain remaining</text>
+          <text x="160" y="873" text-anchor="middle" font-size="12" fill="#c9a44a">replay from 7-day retained topic on recovery</text>
+
+          <text x="400" y="857" text-anchor="middle" font-size="12" fill="#c9a44a">shard unavail; queries fall to S3 full scan</text>
+          <text x="400" y="873" text-anchor="middle" font-size="12" fill="#c9a44a">WAL replays on restart; no data loss</text>
+
+          <text x="640" y="857" text-anchor="middle" font-size="12" fill="#c9a44a">reads beyond hot tier fail; hot-tier unaffected</text>
+          <text x="640" y="873" text-anchor="middle" font-size="12" fill="#c9a44a">new cold flushes buffer locally; S3 multi-AZ HA</text>
+
+          <text x="880" y="857" text-anchor="middle" font-size="12" fill="#c9a44a">queries go direct to index (higher latency)</text>
+          <text x="880" y="873" text-anchor="middle" font-size="12" fill="#c9a44a">rate limits fail open (abuse risk)</text>
+
+          <text x="1120" y="857" text-anchor="middle" font-size="12" fill="#c9a44a">Kafka offsets not committed; reprocesses on restart</text>
+          <text x="1120" y="873" text-anchor="middle" font-size="12" fill="#c9a44a">at-least-once delivery; no data loss</text>
+
+          <text x="1330" y="857" text-anchor="middle" font-size="12" fill="#c9a44a">all queries fail 503; LB routes to backup</text>
+          <text x="1330" y="873" text-anchor="middle" font-size="12" fill="#c9a44a">API GW is stateless; MTTR seconds</text>
+
+        </svg>
+      </div>
+
+      <div class="callout info">
+        <strong>Key structural insight:</strong> The write path and read path share S3 as the source of truth for raw log data but diverge at the index. The indexer writes posting lists asynchronously; if the indexer falls behind, ingestion continues uninterrupted (Kafka is the durability boundary). The query path can fall back to full S3 field scans for field-only queries when index lag is high, at the cost of higher latency.
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- TECHNOLOGY DECISIONS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="tech">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Technology Decisions</h2>
+        <span class="time-badge">25&ndash;35 min</span>
+      </div>
+
+      <div class="card">
+        <h3>All Components Justified</h3>
+        <table>
+          <tr>
+            <th>Component</th>
+            <th>Choice</th>
+            <th>Why</th>
+            <th>Trade-off</th>
+          </tr>
+          <tr>
+            <td><strong>Message broker</strong></td>
+            <td style="color:var(--blue)">Kafka</td>
+            <td>Durability + ordered per partition + replay capability</td>
+            <td style="color:var(--muted)">Operational complexity; Kafka-native partition-level rate limiting fits multi-tenancy</td>
+          </tr>
+          <tr>
+            <td><strong>Raw log storage</strong></td>
+            <td style="color:var(--blue)">S3 + zstd</td>
+            <td>Effectively unlimited capacity at $23/TB/mo; object immutability simplifies retention</td>
+            <td style="color:var(--muted)">No random access; queries require download + decompress</td>
+          </tr>
+          <tr>
+            <td><strong>Index store</strong></td>
+            <td style="color:var(--blue)">Elasticsearch (or custom RocksDB-based)</td>
+            <td>Inverted index with fast term lookups + field filters</td>
+            <td style="color:var(--muted)">Cardinality explosion on high-cardinality fields; need per-tenant index isolation</td>
+          </tr>
+          <tr>
+            <td><strong>Field filter acceleration</strong></td>
+            <td style="color:var(--blue)">Columnar field_index.bin</td>
+            <td>Predicate pushdown without reading raw log; 10&times; scan speedup for field-only queries</td>
+            <td style="color:var(--muted)">Write amplification: must write field index alongside raw log</td>
+          </tr>
+          <tr>
+            <td><strong>Query cache</strong></td>
+            <td style="color:var(--blue)">Redis</td>
+            <td>Eliminates redundant full-text queries hitting index</td>
+            <td style="color:var(--muted)">Cache invalidation on new log ingestion is complex; use short TTL (30s) instead</td>
+          </tr>
+          <tr>
+            <td><strong>Compression</strong></td>
+            <td style="color:var(--blue)">zstd level 3</td>
+            <td>20:1 on logs; 3&times; faster than gzip at same ratio</td>
+            <td style="color:var(--muted)">Must decompress before field-level search; mitigated by field index</td>
+          </tr>
+          <tr>
+            <td><strong>Index SST</strong></td>
+            <td style="color:var(--blue)">RocksDB</td>
+            <td>LSM-tree append-only; handles 11M writes/sec; compaction manages read amplification</td>
+            <td style="color:var(--muted)">Compaction CPU spikes; need to tune compaction strategy</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- ZOOM: INDEX DESIGN -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="zoom">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Zoom: Index Design &amp; Query Execution</h2>
+        <span class="time-badge">35&ndash;50 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Inverted Index Structure</h3>
+          <ul class="bullets">
+            <li><strong>Token &rarr; posting list:</strong> each token maps to a sorted list of (timestamp, log_id, s3_key, offset, length).</li>
+            <li><strong>Separate index per (org_id, day) shard:</strong> prevents cross-tenant data leakage and enables independent shard GC.</li>
+            <li><strong>SST file format:</strong> keys are (term, timestamp, log_id) &mdash; sorted. Values are S3 pointers. Lookups are prefix scans over sorted keys.</li>
+            <li><strong>Merge semantics:</strong> L0 SST files are per-indexer-instance writes. Merger compacts L0 &rarr; L1 during off-peak hours. Queries always merge across L0+L1.</li>
+            <li><strong>Dynamic field indexing:</strong> new fields seen in JSON logs are auto-added to the index schema up to 1,000 unique fields/org. Beyond that, fields are stored but not indexed (label fields as "not searchable" in UI).</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Query Execution Path</h3>
+          <ul class="bullets">
+            <li><strong>Parsed query:</strong> <code>level:ERROR AND service:payments</code> + time range [T&ndash;1h, T].</li>
+            <li><strong>Query planner</strong> selects shards covering [T&ndash;1h, T] for org_id. Typically 2&ndash;4 shards (one per hour of index).</li>
+            <li><strong>Parallel lookup:</strong> each shard scans its posting list for tokens <code>level:ERROR</code> and <code>service:payments</code>. Returns two sorted lists of (timestamp, log_id, s3_ptr).</li>
+            <li><strong>Intersection:</strong> merge-join the two sorted lists on log_id. Output: matching log_ids with s3_ptrs.</li>
+            <li><strong>S3 fetch:</strong> parallel range-reads (using stored offset + length). Decompress only the matching records.</li>
+            <li><strong>Result ranking:</strong> sort by timestamp desc; paginate with cursor = (timestamp, log_id).</li>
+            <li><strong>Cache:</strong> identical (query, time_range, org_id) tuple stored in Redis for 30s. Cache key hashes the parsed query AST.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> The hardest part of log indexing is the write path, not the read path. At 11M records/sec, the indexer cannot afford random writes. All writes must be sequential (append-only SST files). Compaction runs asynchronously. The read path pays for this with merge overhead across L0 files &mdash; but that is a bounded, predictable cost. Mention this explicitly: "I am trading write simplicity for read-time merge work."
+      </div>
+
+      <div class="grid-2">
+        <div class="tradeoff-item">
+          <h4>Field cardinality explosion</h4>
+          <p class="chose"><strong>Chose:</strong> Cap at 1,000 unique fields/org.</p>
+          <p class="gave"><strong>Gave up:</strong> New fields beyond cap not searchable.</p>
+          <p class="when">High-cardinality fields (request_id, user_id) blow up index size 100&times;; soft cap with UI warning keeps index viable.</p>
+        </div>
+        <div class="tradeoff-item">
+          <h4>Index lag vs. ingestion durability</h4>
+          <p class="chose"><strong>Chose:</strong> Kafka as durability buffer; index is derived.</p>
+          <p class="gave"><strong>Gave up:</strong> Logs may not be searchable for up to 60s after ingestion.</p>
+          <p class="when">Kafka 7-day retention allows retroactive re-indexing if the indexer crashes. Ingestion SLA is preserved independently of index availability.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 5: HARDEN -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="harden">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 5: Harden</h2>
+        <span class="time-badge">50&ndash;55 min</span>
+      </div>
+
+      <div class="card">
+        <h3>Failure Mode Checklist</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Kafka partition saturation:</strong> <span>per-org consumer group with dedicated partitions. If one tenant spikes, their partition lags but other tenants are unaffected. Alert on per-partition lag &gt; 60s.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Indexer crash mid-batch:</strong> <span>Kafka offset not committed until SST file is flushed and acknowledged. On restart, indexer replays from last committed offset. At-least-once semantics; posting list deduplication by log_id.</span></div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#x2714;</span>
+            <div class="check-text"><strong>S3 write failure:</strong> <span>S3 writer retries with exponential backoff for 60s. If still failing, log is kept in Kafka (7-day retention). S3 writer alerts on &gt;5% failure rate.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Index shard unavailability:</strong> <span>Query planner retries on a replica shard. If no replica available, query returns partial results with a "degraded" header. Never fail silently.</span></div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#x2714;</span>
+            <div class="check-text"><strong>Query timeout on large time range:</strong> <span>Enforced max query window: 15 days for full-text, 6 months for field-only (uses S3 field_index scan). Requests exceeding this are rejected at the API gateway with a 400.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Cross-tenant data leak:</strong> <span>org_id is validated at every layer: API gateway (JWT claim), Kafka consumer (partition assignment), index shard (per-org shard), S3 path (<code>/{org_id}/</code> prefix). Defense in depth.</span></div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#x2714;</span>
+            <div class="check-text"><strong>Compaction storm:</strong> <span>If indexer falls behind, L0 SST accumulates; compaction catches up and spikes CPU/IO. Use compaction throttle (MB/s budget). Pre-warn on L0 file count &gt; 20.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Clock skew between agents:</strong> <span>Agents use local wall clock. Indexer accepts logs up to 5 minutes in the past (configurable late-arrival window). Logs outside the window are accepted but stored with a <code>late_arrival=true</code> tag and may miss some index shards.</span></div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="grid-2">
+        <div class="card" style="border-left: 3px solid var(--green);">
+          <h3>Rate Limiting per Org</h3>
+          <ul class="bullets">
+            <li>Kafka consumer enforces per-org ingest rate: 10 GB/min burst, 2 GB/min sustained.</li>
+            <li>Excess bytes are buffered in Kafka up to the per-org retention limit (configurable per plan tier).</li>
+            <li>If Kafka buffer for org is full, the agent receives a 429 and must back off.</li>
+            <li>Circuit breaker: if 3 consecutive org-level rate limit trips in 5 min, auto-suspend ingestion and alert the org's ops team.</li>
+          </ul>
+        </div>
+
+        <div class="card" style="border-left: 3px solid var(--orange);">
+          <h3>Cost Controls</h3>
+          <ul class="bullets">
+            <li>S3 lifecycle rules: raw logs auto-transition to S3-IA after 15 days, Glacier after 6 months.</li>
+            <li>Index shards are deleted (not archived) after 15 days; queries beyond that window use S3 field scans.</li>
+            <li>Per-org storage quota enforced by the manifest service: writes above quota are rejected.</li>
+            <li>Compression ratio monitored per org: unexpected drop in ratio (&lt; 5:1) flags unusually random data (binary logs?).</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 6: WRAP -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="wrap">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 6: Wrap</h2>
+        <span class="time-badge">55&ndash;60 min</span>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <h3>What I'd Ship First</h3>
+          <ul class="bullets">
+            <li>Kafka ingestion pipeline + S3 writer. This gives durable storage before any indexing.</li>
+            <li>Field extraction service with hard-coded schema for the 5 most common fields (host, service, level, timestamp, message).</li>
+            <li>Simple grep-style scan over S3 field_index.bin for field-only queries. No full-text search yet.</li>
+            <li>Monitor: per-org ingest rate, S3 write success rate, S3 object count/day.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>What I'd Add Next</h3>
+          <ul class="bullets">
+            <li>Full-text inverted index (RocksDB-based), starting with the <code>message</code> field only.</li>
+            <li>Dynamic field discovery up to 1,000 fields/org with cardinality alerting.</li>
+            <li>Query planner with time-range shard selection.</li>
+            <li>Redis result cache for dashboard-driven repeated queries.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Known Risks</h3>
+          <ul class="bullets">
+            <li>Compaction falling behind during re-index events (Kafka replay) is the most likely production incident.</li>
+            <li>Dynamic field limit (1,000) will be hit by users with request-scoped fields (user_id, request_id). Need a field aliasing or sampling strategy.</li>
+            <li>S3 LIST operations at scale (manifest lookups) can throttle; use manifest cache and avoid full-prefix scans.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> The most important thing to close with is the failure mode you'd most worry about in production: index lag under write spike. The write path (Kafka &rarr; indexer &rarr; SST flush) is the critical path. If the indexer CPU saturates, Kafka lag grows, and new logs become unsearchable. The fix is horizontal scaling of the indexer &mdash; but only if the Kafka topic has enough partitions. I'd pre-provision 50 partitions/tenant-bucket to allow scaling to 50 indexer pods without repartitioning.
+      </div>
+    </section>
+
+  </main>
+
+  <nav>
+    <h2>Log Aggregation</h2>
+    <a href="#frame" class="frame">1. Frame</a>
+    <a href="#est" class="est">2. Estimate</a>
+    <a href="#models" class="sketch">3. Data Models</a>
+    <a href="#sketch" class="sketch">4. Architecture</a>
+    <a href="#tech" class="sketch">5. Tech Decisions</a>
+    <a href="#zoom" class="zoom">6. Index Design</a>
+    <a href="#harden" class="harden">7. Harden</a>
+    <a href="#wrap" class="wrap">8. Wrap</a>
+  </nav>
+
+</body>
+
+</html>

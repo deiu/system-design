@@ -1,0 +1,1225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Instagram System Design — Staff Engineer Reference</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:        #0d1117;
+  --surface:   #161b22;
+  --border:    #30363d;
+  --text:      #e6edf3;
+  --muted:     #8b949e;
+  --blue:      #58a6ff;
+  --green:     #3fb950;
+  --orange:    #d29922;
+  --red:       #f85149;
+  --purple:    #bc8cff;
+  --teal:      #39d353;
+  --pink:      #f778ba;
+  --c-frame:   #3498db;
+  --c-est:     #27ae60;
+  --c-sketch:  #e67e22;
+  --c-zoom:    #8e44ad;
+  --c-harden:  #e74c3c;
+  --c-wrap:    #16a085;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Helvetica, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  display: flex;
+}
+
+nav {
+  width: 220px;
+  min-width: 220px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  padding: 24px 0;
+  flex-shrink: 0;
+  order: 1;
+}
+nav h2 {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0 20px 12px;
+}
+nav a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 20px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  border-left: 3px solid transparent;
+  transition: color 0.15s, border-color 0.15s;
+}
+nav a:hover { color: var(--text); }
+nav a.frame   { border-left-color: var(--c-frame);  color: #7fbde8; }
+nav a.est     { border-left-color: var(--c-est);    color: #6ec47f; }
+nav a.sketch  { border-left-color: var(--c-sketch); color: #d9a05a; }
+nav a.zoom    { border-left-color: var(--c-zoom);   color: #b07dd4; }
+nav a.harden  { border-left-color: var(--c-harden); color: #e87c75; }
+nav a.wrap    { border-left-color: var(--c-wrap);   color: #4dbfa9; }
+
+main { flex: 1; min-width: 0; padding: 0; }
+
+.page-header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 32px 48px 28px;
+}
+.page-header h1 { font-size: 26px; font-weight: 700; margin-bottom: 6px; }
+.page-header p  { color: var(--muted); font-size: 14px; }
+.header-meta { display: flex; gap: 16px; margin-top: 14px; flex-wrap: wrap; }
+.badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; border: 1px solid;
+}
+.badge.scale { color: var(--orange); border-color: #5a4010; background: #1f1a0e; }
+.badge.type  { color: var(--blue);   border-color: #0c2a4a; background: #0d1e33; }
+.badge.time  { color: var(--green);  border-color: #0d3318; background: #0c1f12; }
+
+section { padding: 40px 48px; border-bottom: 1px solid var(--border); }
+section:last-child { border-bottom: none; }
+
+.phase-label { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+.phase-dot   { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+.phase-label h2 { font-size: 20px; font-weight: 700; }
+.phase-label .time-badge {
+  font-size: 11px; font-weight: 600; padding: 2px 8px;
+  border-radius: 4px; background: rgba(255,255,255,0.07); color: var(--muted);
+}
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 18px 22px; margin-bottom: 16px; }
+.card h3 { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); margin-bottom: 12px; }
+.card p { margin-bottom: 8px; color: var(--text); }
+.card p:last-child { margin-bottom: 0; }
+
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+
+.scope-box {
+  background: #0d1117; border: 1px solid var(--border); border-radius: 6px;
+  padding: 14px 18px; font-family: "SF Mono","Fira Code",Consolas,monospace;
+  font-size: 12.5px; line-height: 1.8;
+}
+.scope-in  { color: var(--green); }
+.scope-out { color: var(--red); }
+.scope-key { color: var(--muted); }
+
+table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 0; }
+th {
+  background: #1c2128; color: var(--muted); font-size: 11px; font-weight: 700;
+  letter-spacing: 0.8px; text-transform: uppercase; padding: 9px 14px;
+  text-align: left; border-bottom: 1px solid var(--border);
+}
+td { padding: 9px 14px; border-bottom: 1px solid #21262d; vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: rgba(255,255,255,0.02); }
+td code { font-family: "SF Mono",Consolas,monospace; font-size: 11.5px; color: var(--pink); }
+
+ul.bullets { list-style: none; padding: 0; margin-bottom: 16px; }
+ul.bullets li { padding: 5px 0 5px 20px; position: relative; color: var(--text); }
+ul.bullets li::before { content: "▸"; position: absolute; left: 0; color: var(--muted); }
+
+.callout { border-radius: 6px; padding: 12px 16px; margin-bottom: 16px; border-left: 3px solid; font-size: 13px; }
+.callout.staff  { background: #1a1430; border-color: var(--purple); color: #cbb8f5; }
+.callout.warn   { background: #1f1a0e; border-color: var(--orange); color: #e8c57a; }
+.callout.info   { background: #0d1e33; border-color: var(--blue);   color: #8ec5f5; }
+.callout strong { font-weight: 700; }
+
+.metrics-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+.metric-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; text-align: center; }
+.metric-card .val { font-size: 22px; font-weight: 700; color: var(--blue); margin-bottom: 4px; }
+.metric-card .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; }
+.metric-card .sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+.tech-row { display: flex; align-items: flex-start; gap: 14px; padding: 12px 0; border-bottom: 1px solid #21262d; }
+.tech-row:last-child { border-bottom: none; }
+.tech-name { font-family: "SF Mono",Consolas,monospace; font-size: 12px; font-weight: 700; color: var(--pink); min-width: 140px; padding-top: 1px; }
+.tech-use { color: var(--text); font-size: 13px; flex: 1; }
+.tech-tradeoff { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+.checklist { list-style: none; padding: 0; }
+.checklist li { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid #21262d; font-size: 13px; }
+.checklist li:last-child { border-bottom: none; }
+.check-icon { color: var(--green); font-size: 14px; flex-shrink: 0; margin-top: 1px; }
+.check-icon.warn { color: var(--orange); }
+.check-text { flex: 1; }
+.check-text strong { color: var(--text); }
+.check-text span { color: var(--muted); }
+
+.tradeoff-item { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px 20px; }
+.tradeoff-item h4 { font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+.tradeoff-item .chose  { color: var(--green);  font-size: 13px; }
+.tradeoff-item .gave   { color: var(--orange); font-size: 13px; }
+.tradeoff-item .when   { color: var(--muted);  font-size: 12px; margin-top: 6px; }
+
+.diagram-wrap { background: #0d1117; border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; padding: 24px; margin-bottom: 20px; }
+
+.schema-note { font-size: 12px; color: var(--muted); margin-top: 10px; padding: 8px 12px; background: #0d1117; border-radius: 4px; border-left: 2px solid var(--border); }
+
+#frame  .phase-dot { background: var(--c-frame); }  #frame  .phase-label h2 { color: #7fbde8; }
+#est    .phase-dot { background: var(--c-est); }    #est    .phase-label h2 { color: #6ec47f; }
+#sketch .phase-dot { background: var(--c-sketch); } #sketch .phase-label h2 { color: #d9a05a; }
+#models .phase-dot { background: var(--c-sketch); } #models .phase-label h2 { color: #d9a05a; }
+#tech   .phase-dot { background: var(--c-sketch); } #tech   .phase-label h2 { color: #d9a05a; }
+#zoom   .phase-dot { background: var(--c-zoom); }   #zoom   .phase-label h2 { color: #b07dd4; }
+#harden .phase-dot { background: var(--c-harden); } #harden .phase-label h2 { color: #e87c75; }
+#wrap   .phase-dot { background: var(--c-wrap); }   #wrap   .phase-label h2 { color: #4dbfa9; }
+
+@media (max-width: 900px) {
+  .grid-2, .grid-3, .metrics-row { grid-template-columns: 1fr; }
+  nav { display: none; }
+  section { padding: 28px 24px; }
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <h2>Instagram Design</h2>
+  <a href="#frame"  class="frame" >&#x25B8; Frame</a>
+  <a href="#est"    class="est"   >&#x25B8; Estimate</a>
+  <a href="#models" class="sketch">&#x25B8; Data Models</a>
+  <a href="#sketch" class="sketch">&#x25B8; Architecture</a>
+  <a href="#tech"   class="sketch">&#x25B8; Technology</a>
+  <a href="#zoom"   class="zoom"  >&#x25B8; Zoom: Feed</a>
+  <a href="#harden" class="harden">&#x25B8; Harden</a>
+  <a href="#wrap"   class="wrap"  >&#x25B8; Wrap</a>
+</nav>
+
+<main>
+
+<div class="page-header">
+  <h1>Instagram System Design</h1>
+  <p>Photo upload, feed generation, and feed serving at global scale. Staff Engineer reference.</p>
+  <div class="header-meta">
+    <span class="badge scale">50M users &middot; 10M DAU</span>
+    <span class="badge type">Social Feed Archetype</span>
+    <span class="badge time">60-minute interview</span>
+  </div>
+</div>
+
+<!-- PHASE 1: FRAME -->
+<section id="frame">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 1: Frame</h2>
+    <span class="time-badge">0&ndash;5 min</span>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h3>Clarifying Questions Asked</h3>
+      <ul class="bullets">
+        <li>What is the core user action we optimize for? <strong style="color:var(--blue)">Upload photos and view a personalized feed.</strong></li>
+        <li>How many users and what is the daily active count? <strong style="color:var(--blue)">50M total, 10M DAU.</strong></li>
+        <li>Upload volume per day? <strong style="color:var(--blue)">500k photos/day, average 5MB each.</strong></li>
+        <li>Read:write ratio? <strong style="color:var(--blue)">100:1 (read-heavy).</strong></li>
+        <li>Latency requirement? <strong style="color:var(--blue)">p99 feed load under 500ms.</strong></li>
+        <li>Global or single-region? <strong style="color:var(--blue)">Global deployment required.</strong></li>
+        <li>What can degrade under load? <strong style="color:var(--blue)">Old feed items can be stale. Uploads cannot be silently lost.</strong></li>
+        <li>Compliance / data residency? <strong style="color:var(--blue)">GDPR applies; 90-day raw retention.</strong></li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>Problem Statement + Scope</h3>
+      <div class="scope-box">
+        <div><span class="scope-key">Problem:</span> A system for uploading photos and serving a<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;personalized feed to 10M daily active users.</div>
+        <br>
+        <div><span class="scope-in">&#10003; In scope:</span><br>
+          &nbsp;&nbsp;photo upload (binary + metadata)<br>
+          &nbsp;&nbsp;feed generation (push + pull hybrid)<br>
+          &nbsp;&nbsp;feed serving (cached, low-latency)
+        </div>
+        <br>
+        <div><span class="scope-out">&#10007; Out of scope:</span><br>
+          &nbsp;&nbsp;Stories, Reels, DMs, ads<br>
+          &nbsp;&nbsp;Search, explore, recommendations internals<br>
+          &nbsp;&nbsp;Comments, likes (mentioned but not designed)<br>
+          &nbsp;&nbsp;Video encoding pipeline
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout staff">
+    <strong>Staff signal:</strong> Ask explicitly what degrades gracefully. "If the feed worker is backed up, can I serve stale feeds from cache while catching up? Can free-tier upload jobs be deprioritized?" This demonstrates operational thinking before architecture.
+  </div>
+</section>
+
+<!-- PHASE 2: ESTIMATE -->
+<section id="est">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 2: Estimate</h2>
+    <span class="time-badge">5&ndash;10 min</span>
+  </div>
+
+  <div class="metrics-row">
+    <div class="metric-card">
+      <div class="val">~6/s</div>
+      <div class="lbl">Avg Upload Rate</div>
+      <div class="sub">500k/day &divide; 86,400</div>
+    </div>
+    <div class="metric-card">
+      <div class="val">~58/s</div>
+      <div class="lbl">Peak Upload Rate</div>
+      <div class="sub">10&times; average</div>
+    </div>
+    <div class="metric-card">
+      <div class="val">~1.2k</div>
+      <div class="lbl">Avg Feed QPS</div>
+      <div class="sub">100M req/day &divide; 86,400</div>
+    </div>
+    <div class="metric-card">
+      <div class="val">~6k</div>
+      <div class="lbl">Peak Feed QPS</div>
+      <div class="sub">5&times; average</div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h3>Estimation Table</h3>
+    <table>
+      <tr>
+        <th>Layer</th>
+        <th>Scale</th>
+        <th>Technology</th>
+        <th>Shards / Partitions</th>
+        <th>Replicas</th>
+      </tr>
+      <tr>
+        <td colspan="5" style="background:#1c2128;color:var(--orange);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data in Transit</td>
+      </tr>
+      <tr>
+        <td>Fan-out write stream</td>
+        <td style="color:var(--blue)">25M entries/day &middot; ~290/sec</td>
+        <td><code>Kafka</code> (single cluster)</td>
+        <td>total &divide; broker capacity (see ref table)</td>
+        <td>3</td>
+      </tr>
+      <tr>
+        <td colspan="5" style="background:#1c2128;color:var(--green);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest</td>
+      </tr>
+      <tr>
+        <td>Photo storage (hot &middot; 90d)</td>
+        <td style="color:var(--red)">~225 TB (2.5 TB/day &times; 90)</td>
+        <td><code>S3</code></td>
+        <td>n/a (object store)</td>
+        <td>3 (S3 default)</td>
+      </tr>
+      <tr>
+        <td>Feed fan-out</td>
+        <td style="color:var(--orange)">25M entries/day</td>
+        <td><code>Cassandra</code></td>
+        <td>total &divide; node SSD (see ref table)</td>
+        <td>3</td>
+      </tr>
+      <tr>
+        <td>Photo metadata</td>
+        <td style="color:var(--green)">~250 MB/day (trivial)</td>
+        <td><code>Postgres</code></td>
+        <td>1 primary</td>
+        <td>2</td>
+      </tr>
+    </table>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h3>Storage Sizing</h3>
+      <table>
+        <tr><th>Item</th><th>Value</th><th>Derivation</th></tr>
+        <tr><td>Raw upload/day</td><td style="color:var(--orange)">2.5 TB</td><td>500k &times; 5MB</td></tr>
+        <tr><td>With 3&times; replication</td><td style="color:var(--orange)">7.5 TB/day</td><td>2.5TB &times; 3</td></tr>
+        <tr><td>Hot tier (90 days)</td><td style="color:var(--red)">~225 TB</td><td>2.5TB &times; 90</td></tr>
+        <tr><td>Metadata/photo</td><td>~500 B</td><td>fields + indexes</td></tr>
+        <tr><td>Metadata/day</td><td>~250 MB</td><td>500k &times; 500B</td></tr>
+        <tr><td>Fan-out entries/day</td><td>~25M entries</td><td>500k posts &times; avg 50 followers</td></tr>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>Architectural Consequences</h3>
+      <ul class="bullets">
+        <li><strong>225 TB</strong> photo storage exceeds any single node. S3 is mandatory; tiering to cold after 90 days.</li>
+        <li><strong>7.5 TB/day writes</strong> to object store are fine; direct S3 upload via pre-signed URLs bypasses the app tier entirely.</li>
+        <li><strong>6k peak QPS</strong> feed reads require a cache layer; DB alone cannot absorb sustained peak load. Target 95%+ hit rate.</li>
+        <li><strong>25M feed entries/day</strong> fan-out is high write volume for a single Postgres primary; Cassandra's append model fits this access pattern.</li>
+        <li><strong>Sizing class: small cluster</strong> (1k&ndash;100k QPS). Horizontal app tier, Redis cache, and CDN are mandatory; a single Kafka cluster and modest Cassandra cluster suffice.</li>
+        <li><strong>Peak matters more than average.</strong> Design for 6k feed QPS and 58 upload/sec, not averages.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h3>Sizing Class</h3>
+    <table>
+      <tr><th>Result</th><th>Class</th><th>Implication</th></tr>
+      <tr>
+        <td style="color:var(--muted)">&lt; 1k QPS, &lt; 1 TB</td>
+        <td style="color:var(--green);font-weight:700">Single machine</td>
+        <td>One Postgres, one app server. Do not over-engineer.</td>
+      </tr>
+      <tr>
+        <td style="color:var(--muted)">1k&ndash;100k QPS, 1&ndash;100 TB</td>
+        <td style="color:var(--orange);font-weight:700">Small cluster</td>
+        <td>Horizontal app tier, one primary DB + read replicas, basic caching.</td>
+      </tr>
+      <tr>
+        <td style="color:var(--muted)">100k&ndash;1M QPS, 100 TB&ndash;1 PB</td>
+        <td style="color:var(--red);font-weight:700">Distributed system</td>
+        <td>Sharding, Kafka, CDN, purpose-built storage.</td>
+      </tr>
+      <tr>
+        <td style="color:var(--muted)">&gt; 1M QPS, &gt; 1 PB</td>
+        <td style="color:var(--purple);font-weight:700">Fleet scale</td>
+        <td>Everything distributed, custom storage, multi-region.</td>
+      </tr>
+    </table>
+  </div>
+
+  <div class="callout info">
+    <strong>Two-number method:</strong> Start with "500k uploads/day at 5MB each." Everything flows from that: bytes/day, replication cost, retention horizon, fan-out entries, and whether you need distributed storage. Estimation that does not force a decision is just arithmetic.
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h3>Infrastructure Reference: Capacity &amp; Throughput per Node</h3>
+    <table>
+      <tr>
+        <th>System</th>
+        <th>Node Storage</th>
+        <th>RAM per Node</th>
+        <th>Write Throughput</th>
+        <th>Read Throughput</th>
+        <th>Key Constraint</th>
+      </tr>
+      <tr>
+        <td><strong>Postgres</strong></td>
+        <td>1&ndash;4 TB SSD</td>
+        <td>64&ndash;256 GB</td>
+        <td>1k&ndash;10k writes/sec (ACID + fsync)</td>
+        <td>10k&ndash;100k QPS (indexed)</td>
+        <td>Single writer; read scale via replicas; ~500 connections (use PgBouncer)</td>
+      </tr>
+      <tr>
+        <td><strong>Redis</strong></td>
+        <td>RAM only</td>
+        <td>32&ndash;128 GB usable</td>
+        <td>100k&ndash;500k ops/sec</td>
+        <td>500k&ndash;1M ops/sec</td>
+        <td>RAM is the hard ceiling; single-threaded command loop; Redis Cluster for horizontal scale</td>
+      </tr>
+      <tr>
+        <td><strong>Kafka</strong></td>
+        <td>1&ndash;8 TB disk</td>
+        <td>32&ndash;64 GB (page cache)</td>
+        <td>100&ndash;500 MB/s per broker</td>
+        <td>100&ndash;500 MB/s per broker</td>
+        <td>Partitions are the parallelism unit; max ~4k partitions/broker; throughput scales linearly with brokers</td>
+      </tr>
+      <tr>
+        <td><strong>Cassandra</strong></td>
+        <td>1&ndash;4 TB SSD</td>
+        <td>32&ndash;64 GB</td>
+        <td>10k&ndash;100k writes/sec</td>
+        <td>5k&ndash;50k reads/sec</td>
+        <td>Optimized for writes (LSM); reads expensive if not partition-key-aligned; RF=3 typical</td>
+      </tr>
+      <tr>
+        <td><strong>TSDB</strong></td>
+        <td>1&ndash;8 TB SSD</td>
+        <td>32&ndash;128 GB</td>
+        <td>1M&ndash;10M samples/sec</td>
+        <td>100&ndash;1k queries/sec</td>
+        <td>Cardinality is the real limit; ~1 KB RAM per active series; Gorilla ~16 bytes/point</td>
+      </tr>
+    </table>
+  </div>
+</section>
+
+<!-- PHASE 3: ARCHITECTURE SKETCH -->
+<!-- DATA MODELS & SCHEMAS -->
+<section id="models">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Data Models &amp; Schemas</h2>
+  </div>
+
+  <div class="grid-2">
+    <div>
+      <div class="card">
+        <h3>Postgres: users</h3>
+        <table>
+          <tr><th>Column</th><th>Type</th><th>Constraint / Notes</th></tr>
+          <tr><td><code>user_id</code></td><td>UUID</td><td>PRIMARY KEY</td></tr>
+          <tr><td><code>username</code></td><td>TEXT</td><td>UNIQUE NOT NULL</td></tr>
+          <tr><td><code>email</code></td><td>TEXT</td><td>UNIQUE NOT NULL</td></tr>
+          <tr><td><code>follower_count</code></td><td>INT</td><td>DEFAULT 0</td></tr>
+          <tr><td><code>is_celebrity</code></td><td>BOOLEAN</td><td>DEFAULT FALSE; set TRUE when follower_count crosses 10k</td></tr>
+          <tr><td><code>created_at</code></td><td>TIMESTAMPTZ</td><td></td></tr>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3>Postgres: follows</h3>
+        <table>
+          <tr><th>Column</th><th>Type</th><th>Constraint / Notes</th></tr>
+          <tr><td><code>follower_id</code></td><td>UUID</td><td>FK &rarr; users; PK part 1</td></tr>
+          <tr><td><code>followee_id</code></td><td>UUID</td><td>FK &rarr; users; PK part 2</td></tr>
+          <tr><td><code>created_at</code></td><td>TIMESTAMPTZ</td><td></td></tr>
+        </table>
+        <div class="schema-note">Secondary index on <code>followee_id</code>: used by the Fan-out Worker to paginate all followers of a given poster in batches of 1,000.</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h3>Cassandra: photo_meta <span style="font-weight:400;color:var(--muted);font-size:13px">(table)</span></h3>
+        <table>
+          <tr><th>Column</th><th>Type</th><th>Key / Notes</th></tr>
+          <tr><td><code>user_id</code></td><td>UUID</td><td>PARTITION KEY</td></tr>
+          <tr><td><code>created_at</code></td><td>TIMESTAMP</td><td>CLUSTERING KEY DESC</td></tr>
+          <tr><td><code>photo_id</code></td><td>UUID</td><td>CLUSTERING KEY</td></tr>
+          <tr><td><code>s3_key</code></td><td>TEXT</td><td>S3 object path</td></tr>
+          <tr><td><code>caption</code></td><td>TEXT</td><td></td></tr>
+          <tr><td><code>tags</code></td><td>LIST&lt;TEXT&gt;</td><td></td></tr>
+          <tr><td><code>width</code></td><td>INT</td><td></td></tr>
+          <tr><td><code>height</code></td><td>INT</td><td></td></tr>
+        </table>
+        <div class="schema-note">Query: "give me all photos for <code>user_id</code> in time range [t1, t2] newest first." Partition key and clustering key match this access pattern exactly.</div>
+      </div>
+
+      <div class="card">
+        <h3>Cassandra: user_feed <span style="font-weight:400;color:var(--muted);font-size:13px">(table)</span></h3>
+        <table>
+          <tr><th>Column</th><th>Type</th><th>Key / Notes</th></tr>
+          <tr><td><code>user_id</code></td><td>UUID</td><td>PARTITION KEY (target user)</td></tr>
+          <tr><td><code>created_at</code></td><td>TIMESTAMP</td><td>CLUSTERING KEY DESC</td></tr>
+          <tr><td><code>photo_id</code></td><td>UUID</td><td>CLUSTERING KEY</td></tr>
+          <tr><td><code>poster_id</code></td><td>UUID</td><td></td></tr>
+          <tr><td><code>s3_key</code></td><td>TEXT</td><td>denormalized; avoids join at read time</td></tr>
+        </table>
+        <div class="schema-note">TTL: 90 days on all rows. Size per user: ~50 entries/day &times; 90 days &times; 500B &asymp; 2.25 MB. Partition stays bounded without manual cleanup.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout warn">
+    <strong>Denormalization tradeoff:</strong> <code>s3_key</code> is stored in <code>user_feed</code> to avoid a join at read time. If a photo is deleted, the Fan-out Worker must tombstone the feed entries asynchronously via a compensating Kafka event. The Feed Service must also handle 404s from S3 gracefully until tombstones propagate.
+  </div>
+</section>
+
+<section id="sketch">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 3: Architecture</h2>
+    <span class="time-badge">10&ndash;25 min</span>
+  </div>
+
+  <div class="diagram-wrap">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 1160" style="width:100%;min-width:960px;font-family:system-ui,-apple-system,sans-serif;">
+      <rect width="1500" height="1160" fill="#0d1117"/>
+
+      <!-- Panel labels -->
+      <text x="16" y="22" font-size="15" font-weight="700" fill="#d29922" letter-spacing="1.5">WRITE PATH</text>
+      <line x1="0" y1="28" x2="736" y2="28" stroke="#2a2200" stroke-width="1"/>
+      <text x="756" y="22" font-size="15" font-weight="700" fill="#58a6ff" letter-spacing="1.5">READ PATH</text>
+      <line x1="744" y1="28" x2="1500" y2="28" stroke="#0c2040" stroke-width="1"/>
+      <line x1="740" y1="0" x2="740" y2="1160" stroke="#21262d" stroke-width="1" stroke-dasharray="4,4"/>
+
+      <!-- ═══ WRITE PATH ═══ -->
+
+      <!-- Client write: y=44, h=40→52 -->
+      <rect x="198" y="44" width="175" height="52" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1"/>
+      <text x="285" y="64" text-anchor="middle" font-size="16" font-weight="700" fill="#e6edf3">Mobile / Web Client</text>
+      <text x="285" y="82" text-anchor="middle" font-size="13" fill="#8b949e">iOS &middot; Android &middot; Web</text>
+
+      <!-- Client -> LB: y1=96 (44+52), y2=130 (96+34 gap) -->
+      <line x1="285" y1="96" x2="285" y2="130" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+      <text x="298" y="118" font-size="12" fill="#8b949e">HTTPS</text>
+
+      <!-- Load Balancer write: y=130, h=36→46 -->
+      <rect x="210" y="130" width="150" height="46" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1"/>
+      <text x="285" y="149" text-anchor="middle" font-size="15" font-weight="700" fill="#e6edf3">Load Balancer</text>
+      <text x="285" y="167" text-anchor="middle" font-size="13" fill="#8b949e">TLS termination</text>
+
+      <!-- LB -> Upload Service: y1=176 (130+46), y2=204 (176+28 gap) -->
+      <line x1="285" y1="176" x2="285" y2="204" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+      <text x="298" y="194" font-size="12" fill="#8b949e">REST</text>
+
+      <!-- Upload Service: y=204, h=48→62 -->
+      <rect x="160" y="204" width="250" height="62" rx="6" fill="#1c2128" stroke="#d29922" stroke-width="1.5"/>
+      <text x="285" y="228" text-anchor="middle" font-size="15" font-weight="700" fill="#d29922">Upload Service</text>
+      <text x="285" y="248" text-anchor="middle" font-size="13" fill="#8b949e">auth &middot; validates &middot; issues pre-signed URL</text>
+
+      <!-- Phase 1: /upload annotation box: y=188, h=66→86 -->
+      <rect x="420" y="188" width="200" height="86" rx="5" fill="#1a1206" stroke="#d29922" stroke-width="1" stroke-dasharray="4,3"/>
+      <text x="430" y="207" font-size="12" font-weight="700" fill="#d29922">PHASE 1 — /upload</text>
+      <text x="430" y="224" font-size="12" fill="#c9a44a">① POST /upload (no binary)</text>
+      <text x="430" y="241" font-size="12" fill="#c9a44a">② Service returns pre-signed S3 URL</text>
+      <text x="430" y="258" font-size="12" fill="#c9a44a">③ Client PUTs binary directly to S3</text>
+      <!-- dashed link from Upload Service to phase 1 annotation -->
+      <line x1="410" y1="235" x2="420" y2="235" stroke="#d29922" stroke-width="1" stroke-dasharray="3,2"/>
+
+      <!-- Phase 2: /post annotation box: y=274 (below upload service 204+62=266, +8 gap), h=36→48 -->
+      <rect x="88" y="274" width="185" height="48" rx="5" fill="#1a1206" stroke="#d29922" stroke-width="1" stroke-dasharray="4,3"/>
+      <text x="98" y="294" font-size="12" font-weight="700" fill="#d29922">PHASE 2 — /post</text>
+      <text x="98" y="311" font-size="12" fill="#c9a44a">④ POST /post {s3_key, caption} → Kafka</text>
+      <!-- dashed link from phase 2 annotation to the Upload→Kafka arrow -->
+      <line x1="273" y1="298" x2="285" y2="298" stroke="#d29922" stroke-width="1" stroke-dasharray="3,2"/>
+
+      <!-- S3 box: y=296 (phase1 bottom 188+86=274, +22 gap), h=40→52 -->
+      <rect x="510" y="296" width="140" height="52" rx="6" fill="#1c2128" stroke="#3fb950" stroke-width="1.5"/>
+      <text x="580" y="318" text-anchor="middle" font-size="15" font-weight="700" fill="#3fb950">S3</text>
+      <text x="580" y="336" text-anchor="middle" font-size="13" fill="#8b949e">photo binary store</text>
+      <!-- Arrow phase 1 annotation -> S3 (step 3): from phase1 bottom 274, to S3 top 296 -->
+      <line x1="580" y1="274" x2="580" y2="296" stroke="#3fb950" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#aGr)"/>
+      <text x="588" y="289" font-size="11" fill="#3fb950">③ direct PUT</text>
+
+      <!-- Upload Service -> Kafka: y1=266 (upload svc bottom 204+62), y2=330 (kafka top) -->
+      <line x1="285" y1="266" x2="285" y2="330" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+
+      <!-- Kafka: y=330, h=48→62 -->
+      <rect x="75" y="330" width="420" height="62" rx="6" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5"/>
+      <text x="285" y="354" text-anchor="middle" font-size="15" font-weight="700" fill="#bc8cff">Kafka: photo-uploads</text>
+      <text x="285" y="373" text-anchor="middle" font-size="13" fill="#8b949e">partitioned by user_id &middot; acks=all &middot; 7-day retention</text>
+
+      <!-- Kafka -> Fan-out Worker: y1=392 (kafka bottom 330+62), y2=440 (fanout top) -->
+      <line x1="190" y1="392" x2="148" y2="440" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+      <text x="130" y="422" font-size="12" fill="#8b949e">consume</text>
+
+      <!-- Kafka -> Metadata Writer: y1=392, y2=440 -->
+      <line x1="375" y1="392" x2="408" y2="440" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+      <text x="385" y="422" font-size="12" fill="#8b949e">consume</text>
+
+      <!-- Fan-out Worker: y=440, h=46→60 -->
+      <rect x="55" y="440" width="185" height="60" rx="6" fill="#1c2128" stroke="#d29922" stroke-width="1.5"/>
+      <text x="147" y="462" text-anchor="middle" font-size="15" font-weight="700" fill="#d29922">Fan-out Worker</text>
+      <text x="147" y="481" text-anchor="middle" font-size="13" fill="#8b949e">Cassandra + Redis write-through</text>
+
+      <!-- Metadata Writer: y=440, h=46→60 -->
+      <rect x="320" y="440" width="185" height="60" rx="6" fill="#1c2128" stroke="#d29922" stroke-width="1.5"/>
+      <text x="412" y="462" text-anchor="middle" font-size="15" font-weight="700" fill="#d29922">Metadata Writer</text>
+      <text x="412" y="481" text-anchor="middle" font-size="13" fill="#8b949e">writes photo metadata</text>
+
+      <!-- Fan-out Worker -> Cassandra user_feed: y1=500 (440+60), y2=552 (500+52 gap) -->
+      <line x1="147" y1="500" x2="147" y2="552" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+      <text x="158" y="530" font-size="12" fill="#8b949e">write feed entries</text>
+
+      <!-- Fan-out Worker -> Postgres (reads followers + celebrity check) -->
+      <line x1="200" y1="497" x2="252" y2="672" stroke="#21262d" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#aDim)"/>
+      <text x="228" y="576" font-size="11" fill="#6b7880" transform="rotate(78,228,576)">reads followers + is_celebrity</text>
+
+      <!-- Metadata Writer -> Cassandra photo_meta: y1=500, y2=552 -->
+      <line x1="412" y1="500" x2="412" y2="552" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+      <text x="422" y="530" font-size="12" fill="#8b949e">write photo meta</text>
+
+      <!-- Cassandra user_feed (write): y=552, h=48→62 -->
+      <rect x="25" y="552" width="250" height="62" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5"/>
+      <text x="150" y="575" text-anchor="middle" font-size="15" font-weight="700" fill="#58a6ff">Cassandra: user_feed</text>
+      <text x="150" y="596" text-anchor="middle" font-size="13" fill="#8b949e">partition: user_id &middot; cluster: created_at DESC</text>
+
+      <!-- Cassandra photo_meta (write): y=552, h=48→62 -->
+      <rect x="288" y="552" width="250" height="62" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5"/>
+      <text x="413" y="575" text-anchor="middle" font-size="15" font-weight="700" fill="#58a6ff">Cassandra: photo_meta</text>
+      <text x="413" y="596" text-anchor="middle" font-size="13" fill="#8b949e">partition: user_id &middot; cluster: created_at DESC</text>
+
+      <!-- Postgres: y=674 (cassandra bottom 552+62=614, +60 gap), h=48→62 -->
+      <rect x="148" y="674" width="235" height="62" rx="6" fill="#1c2128" stroke="#3fb950" stroke-width="1.5"/>
+      <text x="265" y="697" text-anchor="middle" font-size="15" font-weight="700" fill="#3fb950">Postgres</text>
+      <text x="265" y="717" text-anchor="middle" font-size="13" fill="#8b949e">users &middot; follows &middot; auth &middot; is_celebrity flag</text>
+
+      <!-- ═══ READ PATH ═══ -->
+      <g transform="translate(200,0)">
+
+      <!-- Client read: y=44, h=40→52 -->
+      <rect x="668" y="44" width="175" height="52" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1"/>
+      <text x="755" y="64" text-anchor="middle" font-size="16" font-weight="700" fill="#e6edf3">Mobile / Web Client</text>
+      <text x="755" y="82" text-anchor="middle" font-size="13" fill="#8b949e">requests feed</text>
+
+      <!-- Client -> CDN: y1=96 (44+52), y2=130 -->
+      <line x1="755" y1="96" x2="755" y2="130" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#aB)"/>
+      <text x="768" y="118" font-size="12" fill="#58a6ff">HTTPS</text>
+
+      <!-- CDN: y=130, h=48→62 -->
+      <rect x="628" y="130" width="254" height="62" rx="6" fill="#1c2128" stroke="#3fb950" stroke-width="1.5"/>
+      <text x="755" y="154" text-anchor="middle" font-size="15" font-weight="700" fill="#3fb950">CDN (CloudFront)</text>
+      <text x="755" y="174" text-anchor="middle" font-size="13" fill="#8b949e">photos &amp; public feed responses &middot; global edge</text>
+
+      <!-- CDN 95% hit label: y=138, h=30→38 -->
+      <rect x="898" y="138" width="116" height="46" rx="4" fill="#0d2010" stroke="#3fb950" stroke-width="1"/>
+      <text x="956" y="158" text-anchor="middle" font-size="13" font-weight="700" fill="#3fb950">95% hit</text>
+      <text x="956" y="175" text-anchor="middle" font-size="12" fill="#3fb950">served from edge</text>
+      <line x1="882" y1="158" x2="898" y2="158" stroke="#3fb950" stroke-width="1"/>
+
+      <!-- CDN miss -> LB: y1=192 (130+62), y2=220 -->
+      <line x1="755" y1="192" x2="755" y2="220" stroke="#30363d" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#aG)"/>
+      <text x="768" y="212" font-size="12" fill="#8b949e">miss</text>
+
+      <!-- LB read: y=220, h=40→52 -->
+      <rect x="658" y="220" width="194" height="52" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1"/>
+      <text x="755" y="241" text-anchor="middle" font-size="15" font-weight="700" fill="#e6edf3">Load Balancer</text>
+      <text x="755" y="260" text-anchor="middle" font-size="13" fill="#8b949e">routes to Feed Service</text>
+
+      <!-- LB -> Feed Service: y1=272 (220+52), y2=300 -->
+      <line x1="755" y1="272" x2="755" y2="300" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+      <text x="768" y="290" font-size="12" fill="#8b949e">REST</text>
+
+      <!-- Feed Service: y=300, h=48→62 -->
+      <rect x="645" y="300" width="220" height="62" rx="6" fill="#1c2128" stroke="#d29922" stroke-width="1.5"/>
+      <text x="755" y="324" text-anchor="middle" font-size="15" font-weight="700" fill="#d29922">Feed Service</text>
+      <text x="755" y="344" text-anchor="middle" font-size="13" fill="#8b949e">merge push feed + celebrity posts</text>
+
+      <!-- Feed Service -> Redis: y1=362 (300+62), y2=414 (redis top) -->
+      <line x1="700" y1="362" x2="650" y2="414" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+      <text x="610" y="382" font-size="12" fill="#8b949e">feed cache +</text>
+      <text x="610" y="397" font-size="12" fill="#8b949e">celeb followee IDs</text>
+
+      <!-- Feed Service -> Cassandra user_feed (cache miss): y1=362, y2=414 -->
+      <line x1="755" y1="362" x2="870" y2="414" stroke="#30363d" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#aG)"/>
+      <text x="785" y="384" font-size="12" fill="#8b949e">cache miss</text>
+
+      <!-- Feed Service -> Cassandra photo_meta (celebrity pull): y1=362, y2=414 -->
+      <line x1="810" y1="362" x2="1090" y2="414" stroke="#bc8cff" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#aP)"/>
+      <text x="880" y="380" font-size="12" fill="#bc8cff">celebrity</text>
+      <text x="880" y="395" font-size="12" fill="#bc8cff">pull</text>
+
+      <!-- Redis read: y=414, h=54→70 -->
+      <rect x="530" y="414" width="240" height="70" rx="6" fill="#1c2128" stroke="#f85149" stroke-width="1.5"/>
+      <text x="650" y="438" text-anchor="middle" font-size="15" font-weight="700" fill="#f85149">Redis</text>
+      <text x="650" y="457" text-anchor="middle" font-size="13" fill="#8b949e">feed cache (write-through) &middot; celebrity IDs</text>
+      <text x="650" y="475" text-anchor="middle" font-size="13" fill="#8b949e">rate limits &middot; dedup keys</text>
+
+      <!-- Cassandra user_feed read: y=414, h=54→70 -->
+      <rect x="780" y="414" width="210" height="70" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5"/>
+      <text x="885" y="438" text-anchor="middle" font-size="15" font-weight="700" fill="#58a6ff">Cassandra: user_feed</text>
+      <text x="885" y="457" text-anchor="middle" font-size="13" fill="#8b949e">pre-computed push feed</text>
+      <text x="885" y="475" text-anchor="middle" font-size="13" fill="#8b949e">partition: user_id</text>
+
+      <!-- Cassandra photo_meta (celebrity read): y=414, h=54→70 -->
+      <rect x="1000" y="414" width="230" height="70" rx="6" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5"/>
+      <text x="1115" y="438" text-anchor="middle" font-size="15" font-weight="700" fill="#bc8cff">Cassandra: photo_meta</text>
+      <text x="1115" y="457" text-anchor="middle" font-size="13" fill="#8b949e">celebrity posts (on-demand pull)</text>
+      <text x="1115" y="475" text-anchor="middle" font-size="13" fill="#8b949e">partition: user_id</text>
+
+      <!-- Note: Redis celebrity followee IDs: below redis box bottom 414+70=484 -->
+      <text x="650" y="496" text-anchor="middle" font-size="11" fill="#8b949e" font-style="italic">pre-warmed on follow / unfollow</text>
+
+      <!-- Merge arrow: y1=484 (row bottom 414+70), y2=544 (response top) -->
+      <line x1="755" y1="484" x2="755" y2="544" stroke="#30363d" stroke-width="1.5" marker-end="url(#aG)"/>
+      <text x="768" y="518" font-size="12" fill="#8b949e">merge</text>
+
+      <!-- Response box: y=544, h=40→52 -->
+      <rect x="655" y="544" width="200" height="52" rx="6" fill="#0d1e33" stroke="#58a6ff" stroke-width="1"/>
+      <text x="755" y="565" text-anchor="middle" font-size="15" fill="#58a6ff">metadata + CDN URLs</text>
+      <text x="755" y="584" text-anchor="middle" font-size="13" fill="#8b949e">no binary in API response</text>
+
+      <!-- Response -> Client (return): y1=596 (544+52), y2=634 -->
+      <line x1="755" y1="596" x2="755" y2="634" stroke="#30363d" stroke-width="1.5" marker-end="url(#aB)"/>
+
+      <!-- Client fetches photos from CDN (curved arrow): starts at y=634, ends at CDN bottom y=192 -->
+      <path d="M 755 634 Q 755 656 732 662 Q 612 682 612 606 Q 612 528 634 492 Q 656 456 678 390 Q 698 340 718 284 Q 738 236 750 192" stroke="#3fb950" stroke-width="1.5" fill="none" stroke-dasharray="5,3" marker-end="url(#aGr)"/>
+      <text x="608" y="600" font-size="12" fill="#3fb950">client fetches</text>
+      <text x="608" y="616" font-size="12" fill="#3fb950">photos via CDN URLs</text>
+
+      </g><!-- end read path translate -->
+
+      <!-- ═══ SHARED INFRA FOOTER ═══ -->
+      <!-- Postgres bottom: 674+62=736. Footer y = 736+50=786. Footer h=195. -->
+      <rect x="20" y="786" width="1460" height="350" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+      <text x="750" y="806" text-anchor="middle" font-size="15" font-weight="700" fill="#8b949e" letter-spacing="1">SHARED INFRASTRUCTURE</text>
+
+      <text x="145" y="826" text-anchor="middle" font-size="16" font-weight="700" fill="#3fb950">S3</text>
+      <text x="145" y="845" text-anchor="middle" font-size="13" fill="#6b7880">photo binary store</text>
+      <text x="145" y="862" text-anchor="middle" font-size="13" fill="#6b7880">immutable · write-once</text>
+      <text x="145" y="879" text-anchor="middle" font-size="13" fill="#6b7880">225 TB hot tier</text>
+      <text x="145" y="896" text-anchor="middle" font-size="13" fill="#6b7880">$0.02/GB/month</text>
+
+      <text x="385" y="826" text-anchor="middle" font-size="16" font-weight="700" fill="#3fb950">Postgres</text>
+      <text x="385" y="845" text-anchor="middle" font-size="13" fill="#6b7880">users · follows · auth</text>
+      <text x="385" y="862" text-anchor="middle" font-size="13" fill="#6b7880">ACID · is_celebrity flag</text>
+      <text x="385" y="879" text-anchor="middle" font-size="13" fill="#6b7880">follow graph for fan-out</text>
+      <text x="385" y="896" text-anchor="middle" font-size="13" fill="#6b7880">read replicas for enumeration</text>
+
+      <text x="625" y="826" text-anchor="middle" font-size="16" font-weight="700" fill="#bc8cff">Kafka</text>
+      <text x="625" y="845" text-anchor="middle" font-size="13" fill="#6b7880">photo-uploads topic</text>
+      <text x="625" y="862" text-anchor="middle" font-size="13" fill="#6b7880">async decoupling · replay</text>
+      <text x="625" y="879" text-anchor="middle" font-size="13" fill="#6b7880">acks=all · 7-day retention</text>
+      <text x="625" y="896" text-anchor="middle" font-size="13" fill="#6b7880">fan-out · metadata · analytics</text>
+
+      <text x="870" y="826" text-anchor="middle" font-size="16" font-weight="700" fill="#f85149">Redis</text>
+      <text x="870" y="845" text-anchor="middle" font-size="13" fill="#6b7880">feed cache (TTL 5 min)</text>
+      <text x="870" y="862" text-anchor="middle" font-size="13" fill="#6b7880">celebrity followee IDs</text>
+      <text x="870" y="879" text-anchor="middle" font-size="13" fill="#6b7880">rate limits (token bucket)</text>
+      <text x="870" y="896" text-anchor="middle" font-size="13" fill="#6b7880">dedup keys (SET NX)</text>
+
+      <text x="1115" y="826" text-anchor="middle" font-size="16" font-weight="700" fill="#58a6ff">Cassandra</text>
+      <text x="1115" y="845" text-anchor="middle" font-size="13" fill="#6b7880">user_feed · photo_meta (tables)</text>
+      <text x="1115" y="862" text-anchor="middle" font-size="13" fill="#6b7880">append-heavy · TTL 90 d</text>
+      <text x="1115" y="879" text-anchor="middle" font-size="13" fill="#6b7880">partition by user_id</text>
+      <text x="1115" y="896" text-anchor="middle" font-size="13" fill="#6b7880">25 M fan-out entries/day</text>
+
+      <text x="1360" y="826" text-anchor="middle" font-size="16" font-weight="700" fill="#3fb950">CDN (CloudFront)</text>
+      <text x="1360" y="845" text-anchor="middle" font-size="13" fill="#6b7880">photos · feed responses</text>
+      <text x="1360" y="862" text-anchor="middle" font-size="13" fill="#6b7880">95%+ hit rate (immutable)</text>
+      <text x="1360" y="879" text-anchor="middle" font-size="13" fill="#6b7880">DDoS mitigation</text>
+      <text x="1360" y="896" text-anchor="middle" font-size="13" fill="#6b7880">TLS termination at edge</text>
+
+      <!-- separator -->
+      <line x1="30" y1="916" x2="1470" y2="916" stroke="#21262d" stroke-width="0.5"/>
+
+      <!-- if down labels -->
+      <text x="145" y="930" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+      <text x="385" y="930" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+      <text x="625" y="930" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+      <text x="870" y="930" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+      <text x="1115" y="930" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+      <text x="1360" y="930" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+
+      <!-- mitigation lines -->
+      <text x="145" y="952" text-anchor="middle" font-size="13" fill="#c9a44a">reads continue via CDN (95% hit rate)</text>
+      <text x="145" y="972" text-anchor="middle" font-size="13" fill="#c9a44a">uploads hard-fail; S3 multi-AZ is HA</text>
+
+      <text x="385" y="952" text-anchor="middle" font-size="13" fill="#c9a44a">fan-out pauses; Kafka buffers for replay</text>
+      <text x="385" y="972" text-anchor="middle" font-size="13" fill="#c9a44a">read replicas absorb enumeration reads</text>
+
+      <text x="625" y="952" text-anchor="middle" font-size="13" fill="#c9a44a">reads fine; new posts return 503</text>
+      <text x="625" y="972" text-anchor="middle" font-size="13" fill="#c9a44a">feed freshness degrades; fan-out resumes</text>
+
+      <text x="870" y="952" text-anchor="middle" font-size="13" fill="#c9a44a">reads fall to Cassandra (~300 QPS)</text>
+      <text x="870" y="972" text-anchor="middle" font-size="13" fill="#c9a44a">rate limits fail open (abuse risk)</text>
+
+      <text x="1115" y="952" text-anchor="middle" font-size="13" fill="#c9a44a">active users: Redis warm; unaffected</text>
+      <text x="1115" y="972" text-anchor="middle" font-size="13" fill="#c9a44a">inactive users: stale-while-revalidate</text>
+
+      <text x="1360" y="952" text-anchor="middle" font-size="13" fill="#c9a44a">CDN multi-PoP anycast is primary HA</text>
+      <text x="1360" y="972" text-anchor="middle" font-size="13" fill="#c9a44a">full outage: DNS cutover to S3 origin</text>
+
+      <defs>
+        <marker id="aG"   markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#30363d"/></marker>
+        <marker id="aB"   markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#58a6ff"/></marker>
+        <marker id="aGr"  markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#3fb950"/></marker>
+        <marker id="aP"   markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#bc8cff"/></marker>
+        <marker id="aDim" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L8,3 z" fill="#444"/></marker>
+      </defs>
+    </svg>
+  </div>
+
+  <div class="callout info">
+    <strong>Key design decision:</strong> Photos never flow through Kafka or the app tier. The upload is a two-phase process. Phase 1: the client sends POST /upload (no binary) and receives a pre-signed S3 URL; it then PUTs the binary directly to S3. Phase 2: only after the S3 PUT succeeds does the client send POST /post {s3_key, caption}, at which point the Upload Service publishes a lightweight metadata event (photo_id, user_id, s3_key, timestamp) to Kafka. This keeps broker payload small and avoids a 5MB &times; 58/sec = 290 MB/s burden on the message bus. The gap between phases is also the source of the orphaned upload failure mode: a client that crashes after the S3 PUT but before calling /post leaves a photo in S3 with no corresponding feed entry. The mitigation is S3 object tagging: the pre-signed URL is generated with a <code>status=pending</code> tag applied at upload time via presigned-URL conditions; on successful /post, the Upload Service calls <code>PutObjectTagging</code> to set <code>status=committed</code>. A lifecycle rule targets only objects where <code>status=pending</code> and expires them after 24 hours. No daily reconciliation job, no custom scanner; S3 enforces the cleanup natively.
+  </div>
+</section>
+
+<!-- TECHNOLOGY CHOICES -->
+<section id="tech">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Technology Choices</h2>
+  </div>
+
+  <div class="card">
+    <h3>All Components Justified</h3>
+    <div>
+      <div class="tech-row">
+        <div class="tech-name">S3 (GCS)</div>
+        <div>
+          <div class="tech-use">Photo binary storage. Immutable, write-once objects at $0.02/GB/month. Handles 225TB hot tier without sharding concerns. SDK handles multi-part upload for 5MB files automatically.</div>
+          <div class="tech-tradeoff">Tradeoff: no sub-millisecond access latency. Managed by CDN caching the hot set at edge; cold reads tolerated for older photos.</div>
+        </div>
+      </div>
+      <div class="tech-row">
+        <div class="tech-name">Cassandra</div>
+        <div>
+          <div class="tech-use">Feed store and photo metadata. Append-heavy workload, partition-by-user-id, time-range clustering key. Linear horizontal write scaling absorbs 25M feed entries/day fan-out.</div>
+          <div class="tech-tradeoff">Tradeoff: no cross-partition joins; schema must match access pattern exactly. Eventual consistency is acceptable for feed data (staleness budget: seconds to minutes).</div>
+        </div>
+      </div>
+      <div class="tech-row">
+        <div class="tech-name">Postgres</div>
+        <div>
+          <div class="tech-use">Users, follows, and auth. Relational, ACID, low write volume (user signups, follow events). Holds the <code>is_celebrity</code> flag and the follow graph used by the Fan-out Worker to enumerate a poster's followers.</div>
+          <div class="tech-tradeoff">Tradeoff: single primary write bottleneck; acceptable because follow writes are low volume. Add read replicas for follower enumeration during fan-out.</div>
+        </div>
+      </div>
+      <div class="tech-row">
+        <div class="tech-name">Kafka</div>
+        <div>
+          <div class="tech-use">Async decoupling of upload events from fan-out processing. Provides burst absorption, replay for bug recovery, and fan-out to multiple consumers (fan-out worker, metadata writer, analytics) from a single produce.</div>
+          <div class="tech-tradeoff">Tradeoff: extra hop adds ~1ms latency. Acceptable because feed generation is async; no user is waiting synchronously for the fan-out to complete.</div>
+        </div>
+      </div>
+      <div class="tech-row">
+        <div class="tech-name">Redis</div>
+        <div>
+          <div class="tech-use">Feed cache (pre-serialized list per user, TTL 5 min). Celebrity followee ID set per user (pre-warmed on follow/unfollow). Rate limiting (token bucket per user_id). Notification dedup keys (SET NX).</div>
+          <div class="tech-tradeoff">Tradeoff: single-threaded, memory-bound. If Redis is unavailable, reads fall through to Cassandra. At 6k QPS with a 95% hit rate, that is 300 QPS on Cassandra, easily manageable. Circuit breaker required on the cache miss path.</div>
+        </div>
+      </div>
+      <div class="tech-row">
+        <div class="tech-name">CDN (CloudFront)</div>
+        <div>
+          <div class="tech-use">Photo delivery and cacheable API responses served from the edge closest to the user globally. 95%+ cache hit rate for photos (photos are immutable once uploaded). DDoS mitigation and TLS termination at edge.</div>
+          <div class="tech-tradeoff">Tradeoff: cache invalidation is slow and complex. Mitigation: photos are write-once, so invalidation is only needed on deletion (low volume, async acceptable).</div>
+        </div>
+      </div>
+      <div class="tech-row">
+        <div class="tech-name">REST (external)</div>
+        <div>
+          <div class="tech-use">Client-facing APIs (upload initiation, feed fetch). Cacheable GET responses, universal client support, simple tooling.</div>
+          <div class="tech-tradeoff">Tradeoff: over-fetching possible; mitigated by field projections in the feed response.</div>
+        </div>
+      </div>
+      <div class="tech-row">
+        <div class="tech-name">gRPC (internal)</div>
+        <div>
+          <div class="tech-use">Service-to-service calls (Fan-out Worker to Cassandra adapters, Feed Service internal operations). Binary Protobuf reduces payload 5&ndash;10&times; vs JSON. Typed contracts with code generation.</div>
+          <div class="tech-tradeoff">Tradeoff: not natively browser-compatible. Only used for internal service communication.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PHASE 4: ZOOM -- FEED GENERATION -->
+<section id="zoom">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 4: Zoom &mdash; Feed Generation</h2>
+    <span class="time-badge">25&ndash;45 min</span>
+  </div>
+
+  <p style="color:var(--muted);margin-bottom:20px">
+    "The hardest problem in this system is feed generation. I am going to zoom in here because it is where push vs pull, hot keys, and read latency all collide."
+  </p>
+
+  <div class="grid-2" style="margin-bottom:20px">
+    <div class="card">
+      <h3>Push Model (Fan-out on Write)</h3>
+      <ul class="bullets">
+        <li>On photo upload, the Fan-out Worker reads the poster's follower list from Postgres.</li>
+        <li>It writes one <code>user_feed</code> row per follower into Cassandra.</li>
+        <li>Feed reads are a single partition lookup: O(1), sub-millisecond, no compute at read time.</li>
+        <li>Cost: if a user has 10M followers, one post triggers 10M Cassandra writes in seconds (fan-out storm).</li>
+      </ul>
+      <div style="margin-top:10px;padding:8px 12px;background:#0d1e0d;border-radius:4px;font-size:12px;color:#3fb950">
+        Use for: regular users with fewer than 10k followers.
+      </div>
+    </div>
+    <div class="card">
+      <h3>Pull Model (Fan-out on Read)</h3>
+      <ul class="bullets">
+        <li>No fan-out on write. Photo is written once to <code>photo_meta</code>.</li>
+        <li>At feed read time, the Feed Service retrieves the user's celebrity followee IDs from Redis.</li>
+        <li>It fetches recent posts from each celebrity's <code>photo_meta</code> partition on demand.</li>
+        <li>Merge with the pre-computed push feed, sort by <code>created_at</code>, return top N.</li>
+      </ul>
+      <div style="margin-top:10px;padding:8px 12px;background:#1a0d2e;border-radius:4px;font-size:12px;color:#bc8cff">
+        Use for: celebrity accounts with more than 10k followers.
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h3>Hybrid Model (Production Answer)</h3>
+    <p>The Fan-out Worker reads the poster's <code>is_celebrity</code> flag from Postgres. If the poster has more than 10,000 followers, the worker skips the push fan-out entirely: no <code>user_feed</code> rows are written. Celebrity posts are fetched on demand at read time via the pull path.</p>
+    <p>For regular users (fewer than 10,000 followers), the worker reads the poster's follower list from Postgres in batches of 1,000 and writes one <code>user_feed</code> row per follower into Cassandra.</p>
+    <p>At read time, the Feed Service performs two lookups in parallel. First, it fetches the user's pre-computed push feed from Redis (or falls through to Cassandra on a cache miss). Second, it reads the user's celebrity followee ID set from Redis, which is maintained as a sorted set and pre-warmed on every follow or unfollow event. For each celebrity followee, it reads their recent posts directly from <code>photo_meta</code> in Cassandra.</p>
+    <p style="margin-bottom:0">The two result sets are merged in-memory on the Feed Service, sorted by <code>created_at</code> descending, and the top 50 entries are returned. The merge completes within the 500ms p99 budget because the celebrity followee count per user is bounded to 200 by API policy, limiting the number of on-demand Cassandra reads per request.</p>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h3>Hot Key: Celebrity Problem</h3>
+      <ul class="bullets">
+        <li>A celebrity post becomes a hot key in <code>photo_meta</code>. Thousands of concurrent feed reads hit the same Cassandra partition.</li>
+        <li><strong>Mitigation 1:</strong> Cache celebrity posts in Redis on first read. TTL 5 minutes. All subsequent reads within TTL go to Redis, not Cassandra.</li>
+        <li><strong>Mitigation 2:</strong> Pre-warm the celebrity post cache immediately after upload, before any follower reads arrive. The Fan-out Worker triggers the cache load as part of its processing.</li>
+        <li><strong>Mitigation 3:</strong> CDN caches the feed API response for non-authenticated public feeds (reduces origin load further).</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Failure Modes</h3>
+      <ul class="bullets">
+        <li><strong>Fan-out worker crashes mid-batch:</strong> Kafka offset not committed. Worker restarts and replays from last committed offset. Feed entries are idempotent (primary key on user_id + created_at + photo_id prevents duplicates).</li>
+        <li><strong>Cassandra partition full:</strong> user_feed has 90-day TTL; old entries expire automatically. Bounded at ~2.25 MB per user.</li>
+        <li><strong>Redis unavailable:</strong> Feed Service falls through to Cassandra. Circuit breaker opens if miss rate exceeds threshold; adds ~50ms latency but does not break reads.</li>
+        <li><strong>Fan-out lag:</strong> during peak, fan-out may lag several minutes. Serve stale feed from cache; alert on Kafka consumer lag. SLO: p99 feed freshness under 5 minutes.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout staff">
+    <strong>Staff signal:</strong> Name the failure mode before the interviewer asks. "One risk is hot partitions when a celebrity posts. My mitigation is Redis pre-warming on upload by the Fan-out Worker, so the CDN and Redis absorb the hot path before it ever reaches Cassandra."
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h3>Scaling: 10x Load Analysis</h3>
+    <table>
+      <tr><th>Component</th><th>Current Load</th><th>At 10x</th><th>Bottleneck?</th><th>Mitigation</th></tr>
+      <tr>
+        <td>Feed Service (read)</td>
+        <td>6k peak QPS</td>
+        <td>60k peak QPS</td>
+        <td>Approaching Redis single-node limit (~100&ndash;200k QPS).</td>
+        <td>Redis cluster, sharded by user_id.</td>
+      </tr>
+      <tr>
+        <td>Fan-out Worker</td>
+        <td>500k uploads/day</td>
+        <td>5M uploads/day</td>
+        <td>Follower enumeration from Postgres read replicas may lag.</td>
+        <td>Migrate follower index to Cassandra (partition by followee_id).</td>
+      </tr>
+      <tr>
+        <td>Kafka</td>
+        <td>~6 events/sec</td>
+        <td>~58 events/sec</td>
+        <td>No bottleneck; well within single-broker capacity.</td>
+        <td>No change needed; add partitions if consumer lag grows.</td>
+      </tr>
+      <tr>
+        <td>CDN</td>
+        <td>global edge</td>
+        <td>global edge</td>
+        <td>No bottleneck; CDN scales automatically.</td>
+        <td>Review Cache-Control TTLs; ensure origin shield is enabled.</td>
+      </tr>
+    </table>
+  </div>
+</section>
+
+<!-- PHASE 5: HARDEN -->
+<section id="harden">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 5: Harden</h2>
+    <span class="time-badge">45&ndash;55 min</span>
+  </div>
+
+  <div class="grid-2">
+    <div>
+      <div class="card">
+        <h3>Reliability</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Backpressure:</strong> <span>Kafka consumer lag is the primary pipeline health signal. Alert at 5-minute lag. Response: auto-scale fan-out workers, then alert on-call, then shed oldest fan-out events.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Load shedding order:</strong> <span>Oldest feed entries first (stale is tolerable), then fan-out for free-tier users, then block new uploads (last resort). Never drop in-flight uploads silently.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Circuit breakers:</strong> <span>Feed Service to Redis (fallback: read from Cassandra). Feed Service to Cassandra (fallback: serve stale cached feed). Upload Service to Kafka (fallback: write to dead-letter SQS queue, replay later).</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Orphaned upload recovery:</strong> <span>If the client uploads to S3 but crashes before calling POST /post (so the Kafka metadata event is never produced), a daily S3 lifecycle reconciliation job scans for objects without a matching metadata entry and re-injects the event. Window of inconsistency: up to 24 hours.</span></div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Consistency Model</h3>
+        <table>
+          <tr><th>Component</th><th>Model</th><th>Staleness Budget</th></tr>
+          <tr><td>User auth, sessions</td><td style="color:var(--green)">Strong</td><td>Zero (Postgres + row locks)</td></tr>
+          <tr><td>Follow relationships</td><td style="color:var(--green)">Strong</td><td>Zero (Postgres)</td></tr>
+          <tr><td>Feed entries</td><td style="color:var(--orange)">Eventual</td><td>Up to 5 minutes</td></tr>
+          <tr><td>Photo metadata</td><td style="color:var(--orange)">Eventual</td><td>Seconds (Cassandra W=2, R=1)</td></tr>
+          <tr><td>Feed cache</td><td style="color:var(--orange)">Eventual</td><td>Up to 5 minutes (TTL)</td></tr>
+        </table>
+        <div class="callout warn" style="margin-top:12px;margin-bottom:0">
+          What breaks if staleness budget is exceeded: a user who uploads a photo may not see it in their own feed for up to 5 minutes. Mitigate with read-your-writes: route the uploader's feed request to the source Cassandra node for 60 seconds after upload.
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h3>Multi-tenancy &amp; Isolation</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Rate limiting at intake:</strong> <span>Token bucket per user_id in Redis. Upload: 10/min. Feed reads: 100/min. Excess: 429 with Retry-After header.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Celebrity isolation:</strong> <span>Top 1,000 accounts by follower count get a dedicated fan-out pipeline (separate Kafka consumer group, separate workers). Their uploads do not contend with regular user fan-out.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Query concurrency limits:</strong> <span>Per-user maximum of 5 concurrent feed generation requests. Prevents a single client (or a bug) from exhausting the Feed Service worker pool.</span></div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#x26A0;</span>
+            <div class="check-text"><strong>Noisy neighbor in Cassandra:</strong> <span>A user with 10k posts creates a large partition. Mitigated by partitioning on (user_id, year_month), preventing unbounded growth per partition key.</span></div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Observability</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Key metrics:</strong> <span><code>upload_latency_p99</code>, <code>feed_latency_p99</code>, <code>kafka_consumer_lag</code>, <code>redis_hit_rate</code>, <code>s3_upload_success_rate</code>, <code>fanout_queue_depth</code>.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>SLO early warning:</strong> <span>Redis cache hit rate below 90% is an early warning signal for feed latency SLO breach. Alert before p99 is affected.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Silent failure detection:</strong> <span>Synthetic canary: every 30 seconds, upload a test photo and verify it appears in the canary user's feed within 5 minutes. Alerts on missing delivery.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Per-boundary latency:</strong> <span>Label all latency metrics with <code>service</code>, <code>operation</code>, <code>status</code>. Enables drill-down: total p99 &rarr; service p99 &rarr; operation p99.</span></div>
+          </li>
+          <li>
+            <span class="check-icon">&#x2714;</span>
+            <div class="check-text"><strong>Who watches the watcher:</strong> <span>Monitoring pipeline (Kafka + consumers) is watched by an independent out-of-band heartbeat in a separate region.</span></div>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Security</h3>
+    <div class="grid-3">
+      <div>
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:8px">Auth boundary</div>
+        <p>API Gateway performs JWT validation on every request. Services behind the LB accept only internal traffic. Pre-signed S3 URLs expire in 15 minutes and are scoped to a single object key, preventing clients from writing to arbitrary paths.</p>
+      </div>
+      <div>
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:8px">Encryption</div>
+        <p>TLS 1.3 in transit everywhere. S3 SSE-S3 at rest for photos. Postgres encrypted at rest. Redis AOF and snapshots on encrypted EBS. PII (email, username) encrypted at column level in Postgres.</p>
+      </div>
+      <div>
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--muted);margin-bottom:8px">Attack surface</div>
+        <p>Upload path: validate MIME type, file size (max 20MB), and image dimensions before issuing pre-signed URL. Caption input sanitized to prevent XSS in web clients. Rate limiting at intake as primary abuse defense.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout staff">
+    <strong>Staff signal:</strong> Do not list concerns, resolve them. "Multi-tenancy: token bucket rate limiting per user_id at the API gateway, top 1,000 accounts on a dedicated fan-out pipeline, and per-user query concurrency limit of 5 on the Feed Service."
+  </div>
+</section>
+
+<!-- PHASE 6: WRAP -->
+<section id="wrap">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 6: Wrap</h2>
+    <span class="time-badge">55&ndash;60 min</span>
+  </div>
+
+  <div class="grid-3" style="margin-bottom:20px">
+    <div class="tradeoff-item">
+      <h4>Push vs Pull for Feed</h4>
+      <div class="chose">&#x2714; Chose: hybrid (push for regular, pull for celebrities)</div>
+      <div class="gave">&#x2205; Gave up: simplicity. Two code paths to maintain.</div>
+      <div class="when">Would switch the threshold down if celebrity set grows to where dedicated pipeline becomes necessary per account.</div>
+    </div>
+    <div class="tradeoff-item">
+      <h4>Direct S3 Upload via Pre-signed URL</h4>
+      <div class="chose">&#x2714; Chose: client uploads directly to S3, bypassing app tier</div>
+      <div class="gave">&#x2205; Gave up: centralized virus scanning on the upload path (must be async via S3 event trigger).</div>
+      <div class="when">Would switch only if regulatory requirements mandate synchronous content scanning before storage.</div>
+    </div>
+    <div class="tradeoff-item">
+      <h4>Cassandra for Feed Store</h4>
+      <div class="chose">&#x2714; Chose: Cassandra (wide-column, append-heavy, partition by user)</div>
+      <div class="gave">&#x2205; Gave up: cross-partition queries, ACID, flexible ad-hoc queries.</div>
+      <div class="when">Would switch to DynamoDB if operational complexity of running Cassandra is the binding constraint and throughput fits DynamoDB's pricing model.</div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h3>What I Did Not Cover</h3>
+    <table>
+      <tr><th>Skipped Area</th><th>Next Hardest Problem</th></tr>
+      <tr>
+        <td>Video encoding pipeline</td>
+        <td>Transcoding queue (S3 trigger &rarr; Kafka &rarr; encoding workers &rarr; output to S3). Adaptive bitrate requires multiple renditions. Separate sub-system.</td>
+      </tr>
+      <tr>
+        <td>Search and explore</td>
+        <td>Elasticsearch for tag-based and full-text search. Photo embeddings for visual similarity. Separate indexing pipeline.</td>
+      </tr>
+      <tr>
+        <td>Recommendations algorithm</td>
+        <td>Feature store, offline training pipeline, serving layer with A/B routing. Out of scope by agreement.</td>
+      </tr>
+      <tr>
+        <td>Multi-region active-active</td>
+        <td>Conflict resolution for follow/unfollow (CRDT or last-write-wins), geo-routed DNS, cross-region Cassandra replication.</td>
+      </tr>
+      <tr>
+        <td>Comments and likes</td>
+        <td>Likes are an eventually consistent distributed counter (Redis INCR + periodic Cassandra flush). Comments require threading and notification fan-out.</td>
+      </tr>
+    </table>
+  </div>
+
+  <div class="card" style="margin-bottom:20px">
+    <h3>Open Risks</h3>
+    <ul class="checklist">
+      <li>
+        <span class="check-icon warn">&#x26A0;</span>
+        <div class="check-text">
+          <strong>Orphaned S3 uploads:</strong> <span>Client uploads photo to S3 (phase 1 succeeds) but crashes before calling POST /post, so no Kafka metadata event is ever produced. Photo exists in S3 with no feed entry. Daily reconciliation job re-injects. Window of inconsistency: up to 24 hours.</span>
+        </div>
+      </li>
+      <li>
+        <span class="check-icon warn">&#x26A0;</span>
+        <div class="check-text">
+          <strong>Celebrity threshold transition:</strong> <span>When a user crosses the 10k follower threshold mid-day, in-flight fan-out writes and pull reads may briefly overlap. Mitigation: grace period before switching paths plus bloom-filter dedup at merge time to prevent double-counting.</span>
+        </div>
+      </li>
+      <li>
+        <span class="check-icon warn">&#x26A0;</span>
+        <div class="check-text">
+          <strong>Kafka single-cluster SPOF:</strong> <span>If the Kafka cluster goes down, fan-out stops. Uploads can still succeed (client uploads to S3 directly). Feed goes stale but reads continue (cache serves stale data). Recovery: replay from Kafka once cluster recovers, or from S3 event log as a fallback source of truth.</span>
+        </div>
+      </li>
+    </ul>
+  </div>
+
+  <div class="callout staff">
+    <strong>Closing statement (say this out loud):</strong> "I designed a photo upload and feed serving system for 10M DAU. The key trade-offs were hybrid push/pull for feed generation, direct S3 upload via pre-signed URLs to avoid routing 5MB blobs through the app tier, and Cassandra as the feed store for its linear write scalability. What I did not cover: video encoding, search, and multi-region active-active. The biggest open risks are orphaned uploads and the celebrity threshold transition. Any area you would like me to go deeper on?"
+  </div>
+</section>
+
+</main>
+</body>
+</html>

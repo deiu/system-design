@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI-Assisted Coding Interview — Staff Engineer Playbook</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:         #0d1117;
+  --surface:    #161b22;
+  --border:     #30363d;
+  --text:       #e6edf3;
+  --muted:      #8b949e;
+  --blue:       #58a6ff;
+  --green:      #3fb950;
+  --orange:     #d29922;
+  --red:        #f85149;
+  --purple:     #bc8cff;
+  --teal:       #39d353;
+  --pink:       #f778ba;
+  --c-posture:  #bc8cff;
+  --c-frame:    #3498db;
+  --c-sketch:   #e67e22;
+  --c-impl:     #27ae60;
+  --c-verify:   #16a085;
+  --c-wrap:     #e74c3c;
+  --c-prompts:  #f778ba;
+  --c-anti:     #d29922;
+  --c-ready:    #3fb950;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Helvetica, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  display: flex;
+}
+
+nav {
+  width: 220px;
+  min-width: 220px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  padding: 24px 0;
+  flex-shrink: 0;
+  order: 1;
+}
+nav h2 {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0 20px 12px;
+}
+nav a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 20px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  border-left: 3px solid transparent;
+  transition: color 0.15s, border-color 0.15s;
+}
+nav a:hover { color: var(--text); }
+nav a.posture { border-left-color: var(--c-posture); color: #cbb8f5; }
+nav a.frame   { border-left-color: var(--c-frame);   color: #7fbde8; }
+nav a.sketch  { border-left-color: var(--c-sketch);  color: #d9a05a; }
+nav a.impl    { border-left-color: var(--c-impl);    color: #6ec47f; }
+nav a.verify  { border-left-color: var(--c-verify);  color: #4dbfa9; }
+nav a.wrap    { border-left-color: var(--c-wrap);    color: #e87c75; }
+nav a.prompts { border-left-color: var(--c-prompts); color: #f8a8d0; }
+nav a.anti    { border-left-color: var(--c-anti);    color: #e8c57a; }
+nav a.ready   { border-left-color: var(--c-ready);   color: #6ec47f; }
+
+main { flex: 1; min-width: 0; padding: 0; }
+
+.page-header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 32px 48px 28px;
+}
+.page-header h1 { font-size: 26px; font-weight: 700; margin-bottom: 6px; }
+.page-header p  { color: var(--muted); font-size: 14px; }
+.header-meta { display: flex; gap: 16px; margin-top: 14px; flex-wrap: wrap; }
+.badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; border: 1px solid;
+}
+.badge.time   { color: var(--green);  border-color: #0d3318; background: #0c1f12; }
+.badge.type   { color: var(--blue);   border-color: #0c2a4a; background: #0d1e33; }
+.badge.lang   { color: var(--orange); border-color: #5a4010; background: #1f1a0e; }
+.badge.role   { color: var(--purple); border-color: #3a1f60; background: #1c1030; }
+
+section { padding: 40px 48px; border-bottom: 1px solid var(--border); }
+section:last-child { border-bottom: none; }
+
+.phase-label { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+.phase-dot   { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+.phase-label h2 { font-size: 20px; font-weight: 700; }
+.phase-label .time-badge {
+  font-size: 11px; font-weight: 600; padding: 2px 8px;
+  border-radius: 4px; background: rgba(255,255,255,0.07); color: var(--muted);
+}
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 18px 22px; margin-bottom: 16px; }
+.card h3 { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); margin-bottom: 12px; }
+.card p { margin-bottom: 8px; color: var(--text); }
+.card p:last-child { margin-bottom: 0; }
+
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+
+.scope-box {
+  background: #0d1117; border: 1px solid var(--border); border-radius: 6px;
+  padding: 14px 18px; font-family: "SF Mono","Fira Code",Consolas,monospace;
+  font-size: 12.5px; line-height: 1.8;
+}
+.scope-in  { color: var(--green); }
+.scope-out { color: var(--red); }
+.scope-key { color: var(--muted); }
+
+table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 0; }
+th {
+  background: #1c2128; color: var(--muted); font-size: 11px; font-weight: 700;
+  letter-spacing: 0.8px; text-transform: uppercase; padding: 9px 14px;
+  text-align: left; border-bottom: 1px solid var(--border);
+}
+td { padding: 9px 14px; border-bottom: 1px solid #21262d; vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: rgba(255,255,255,0.02); }
+td code { font-family: "SF Mono",Consolas,monospace; font-size: 11.5px; color: var(--pink); }
+
+ul.bullets { list-style: none; padding: 0; margin-bottom: 16px; }
+ul.bullets li { padding: 5px 0 5px 20px; position: relative; color: var(--text); }
+ul.bullets li::before { content: "▸"; position: absolute; left: 0; color: var(--muted); }
+ul.bullets.last { margin-bottom: 0; }
+
+.callout { border-radius: 6px; padding: 12px 16px; margin-bottom: 16px; border-left: 3px solid; font-size: 13px; }
+.callout.staff  { background: #1a1430; border-color: var(--purple); color: #cbb8f5; }
+.callout.warn   { background: #1f1a0e; border-color: var(--orange); color: #e8c57a; }
+.callout.info   { background: #0d1e33; border-color: var(--blue);   color: #8ec5f5; }
+.callout.tip    { background: #0c1f12; border-color: var(--green);  color: #7ec47f; }
+.callout.last   { margin-bottom: 0; }
+.callout strong { font-weight: 700; }
+
+.checklist { list-style: none; padding: 0; }
+.checklist li { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid #21262d; font-size: 13px; }
+.checklist li:last-child { border-bottom: none; }
+.check-icon      { font-size: 14px; flex-shrink: 0; margin-top: 1px; color: var(--green); }
+.check-icon.warn { color: var(--orange); }
+.check-icon.bad  { color: var(--red); }
+.check-text { flex: 1; }
+.check-text strong { color: var(--text); }
+.check-text span { color: var(--muted); }
+
+.steps { list-style: none; padding: 0; counter-reset: step-counter; margin-bottom: 0; }
+.steps li {
+  counter-increment: step-counter;
+  display: flex;
+  gap: 14px;
+  padding: 10px 0;
+  border-bottom: 1px solid #21262d;
+  font-size: 13px;
+  align-items: flex-start;
+  color: var(--text);
+}
+.steps li:last-child { border-bottom: none; }
+.steps li::before {
+  content: counter(step-counter);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--bg);
+  background: var(--muted);
+  border-radius: 50%;
+  min-width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.prompt-card {
+  background: #0d1117;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin-bottom: 14px;
+}
+.prompt-card:last-child { margin-bottom: 0; }
+.prompt-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--pink);
+  margin-bottom: 8px;
+}
+.prompt-text {
+  font-family: "SF Mono","Fira Code",Consolas,monospace;
+  font-size: 12.5px;
+  color: var(--text);
+  background: #161b22;
+  border: 1px solid #30363d;
+  border-radius: 5px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  line-height: 1.6;
+}
+.prompt-text::before { content: "> "; color: var(--muted); }
+.prompt-meta { display: flex; gap: 20px; font-size: 12px; flex-wrap: wrap; }
+.prompt-when { color: var(--teal); min-width: 260px; }
+.prompt-why  { color: var(--muted); flex: 1; }
+
+.comm-pattern {
+  font-family: "SF Mono","Fira Code",Consolas,monospace;
+  font-size: 12.5px;
+  color: var(--teal);
+  background: #0b1e1e;
+  border: 1px solid #1a4040;
+  border-radius: 5px;
+  padding: 10px 14px;
+  line-height: 1.7;
+  margin-bottom: 10px;
+}
+
+.sub-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+#posture .phase-dot { background: var(--c-posture); } #posture .phase-label h2 { color: #cbb8f5; }
+#frame   .phase-dot { background: var(--c-frame); }   #frame   .phase-label h2 { color: #7fbde8; }
+#sketch  .phase-dot { background: var(--c-sketch); }  #sketch  .phase-label h2 { color: #d9a05a; }
+#impl    .phase-dot { background: var(--c-impl); }    #impl    .phase-label h2 { color: #6ec47f; }
+#verify  .phase-dot { background: var(--c-verify); }  #verify  .phase-label h2 { color: #4dbfa9; }
+#wrap    .phase-dot { background: var(--c-wrap); }    #wrap    .phase-label h2 { color: #e87c75; }
+#prompts .phase-dot { background: var(--c-prompts); } #prompts .phase-label h2 { color: #f8a8d0; }
+#anti    .phase-dot { background: var(--c-anti); }    #anti    .phase-label h2 { color: #e8c57a; }
+#ready   .phase-dot { background: var(--c-ready); }   #ready   .phase-label h2 { color: #6ec47f; }
+
+@media (max-width: 900px) {
+  .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  nav { display: none; }
+  section { padding: 28px 24px; }
+  .prompt-meta { flex-direction: column; gap: 6px; }
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <h2>Coding Playbook</h2>
+  <a href="#frame"   class="frame"  >&#x25B8; Frame</a>
+  <a href="#sketch"  class="sketch" >&#x25B8; Sketch</a>
+  <a href="#impl"    class="impl"   >&#x25B8; Implement</a>
+  <a href="#verify"  class="verify" >&#x25B8; Verify</a>
+  <a href="#wrap"    class="wrap"   >&#x25B8; Wrap</a>
+  <a href="#prompts" class="prompts">&#x25B8; AI Prompts</a>
+  <a href="#anti"    class="anti"   >&#x25B8; Anti-patterns</a>
+  <a href="#ready"   class="ready"  >&#x25B8; Readiness</a>
+</nav>
+
+<main>
+
+<div class="page-header">
+  <h1>AI-Assisted Coding Interview</h1>
+  <p>Language-agnostic playbook for live, AI-enabled backend coding exercises. Staff Engineer reference.</p>
+  <div class="header-meta">
+    <span class="badge time">60 minutes</span>
+    <span class="badge lang">Go or C++</span>
+    <span class="badge type">AI-enabled</span>
+    <span class="badge role">Your role: Architect</span>
+  </div>
+</div>
+
+<!-- PHASE 1: FRAME -->
+<section id="frame">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 1: Frame</h2>
+    <span class="time-badge">0&ndash;5 min</span>
+  </div>
+
+  <div class="grid-2" style="margin-bottom:16px">
+    <div class="card">
+      <h3>Steps</h3>
+      <ol class="steps">
+        <li>Read the problem twice. Silently. Resist the urge to start.</li>
+        <li>Restate the problem back in your own words in 2 sentences.</li>
+        <li>Ask 3&ndash;5 clarifying questions.</li>
+        <li>Confirm remaining constraints before moving on.</li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h3>Standard Clarifying Questions</h3>
+      <ul class="bullets last">
+        <li><strong>Core action:</strong> What is the one thing this must do well? (defines what to optimize for)</li>
+        <li><strong>Scale:</strong> Requests/sec, record count, user count? (defines sizing class)</li>
+        <li><strong>Trust boundary:</strong> Is input trusted or adversarial? (defines validation scope)</li>
+        <li><strong>Deployment shape:</strong> Single binary, HTTP service, CLI, library? (defines interfaces)</li>
+        <li><strong>Graceful degradation:</strong> What can go stale or slow under load without hard failure?</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout staff last">
+    <strong>Staff signal:</strong> Ask what can degrade. "If this component is backed up, can I serve stale results? Can lower-priority work be shed first?" This demonstrates operational thinking before you've written a line of code.
+  </div>
+</section>
+
+<!-- PHASE 2: SKETCH -->
+<section id="sketch">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 2: Sketch</h2>
+    <span class="time-badge">5&ndash;10 min</span>
+  </div>
+
+  <div class="grid-2" style="margin-bottom:16px">
+    <div class="card">
+      <h3>Steps</h3>
+      <ol class="steps">
+        <li>Open PLAN.md and tell the interviewer: "I'll use this as a shared document to track our assumptions, scope, and shortcuts as we go. I'll read from it at the end." One sentence. Sets the expectation.</li>
+        <li>Write assumptions, one bullet each.</li>
+        <li>Define scope: what is in, what is out. Be explicit.</li>
+        <li>Name the components and their interfaces: 1&ndash;3 boxes maximum.</li>
+        <li>Confirm with the interviewer before moving to code.</li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h3>Scope Box Template</h3>
+      <div class="scope-box">
+        <div><span class="scope-key">Problem:</span> [restated in one sentence]</div>
+        <br>
+        <div><span class="scope-in">&#10003; In scope:</span><br>
+          &nbsp;&nbsp;[component or behavior 1]<br>
+          &nbsp;&nbsp;[component or behavior 2]
+        </div>
+        <br>
+        <div><span class="scope-out">&#10007; Out of scope:</span><br>
+          &nbsp;&nbsp;[anything you are not building]<br>
+          &nbsp;&nbsp;[anything that exceeds the time budget]
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h3>PLAN.md — What Goes In It</h3>
+    <p style="color:var(--muted);font-size:13px;margin-bottom:14px">You are the author. Claude is a contributor. You review everything Claude writes here and correct anything that misrepresents your intent. PLAN.md is what you read from at Wrap time — if it is wrong, your closing statement is wrong.</p>
+    <div class="grid-3">
+      <div>
+        <div class="sub-label">You write</div>
+        <ul class="bullets last">
+          <li>Goal: one sentence</li>
+          <li>Assumptions: numbered list</li>
+          <li>In scope / Out of scope</li>
+          <li>Shortcuts as you take them</li>
+          <li>Punted items as you punt them</li>
+        </ul>
+      </div>
+      <div>
+        <div class="sub-label">Claude can draft</div>
+        <ul class="bullets last">
+          <li>Initial structure and component list</li>
+          <li>Shortcut entries when asked to log what it just did</li>
+          <li>Known edge cases after an audit prompt</li>
+        </ul>
+      </div>
+      <div>
+        <div class="sub-label">You always own</div>
+        <ul class="bullets last">
+          <li>Accuracy: fix anything Claude got wrong</li>
+          <li>Completeness: add anything Claude omitted</li>
+          <li>The closing statement reads from this</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout info last">
+    <strong>Why confirm before coding:</strong> The interviewer can redirect you before you've invested 20 minutes in the wrong approach. "Does this decomposition look reasonable before I start implementing?" costs 10 seconds and can save the entire session.
+  </div>
+</section>
+
+<!-- PHASE 3: IMPLEMENT -->
+<section id="impl">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 3: Implement</h2>
+    <span class="time-badge">10&ndash;50 min</span>
+  </div>
+
+  <p style="color:var(--muted);margin-bottom:20px">
+    Work in 5&ndash;10 minute chunks. Each chunk produces one explainable unit. Never move to the next chunk until the current one runs and you can explain it.
+  </p>
+
+  <div style="display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-bottom:16px">
+    <div class="card">
+      <h3>Implementation Sequence</h3>
+      <ol class="steps">
+        <li><strong>Data models.</strong> Define request and response structs. Handlers have a stable contract before they exist.</li>
+        <li><strong>Barebones handlers.</strong> Parse, log, return 200. Run the service. Test happy path + one malformed request with curl. Confirms the HTTP and serialization layer works before any business logic exists.</li>
+        <li><strong>Function signatures + validation only.</strong> Include <code>ctx context.Context</code> as the first parameter. Add fail-fast input validation. Run unit tests. Confirm error paths compile and fail correctly.</li>
+        <li><strong>Function logic.</strong> Read the output (30 seconds). Then send the test prompt. While the agent writes tests, finish your review and run the implementation.</li>
+        <li><strong>Repeat step 4 per function.</strong> Log any shortcut in PLAN.md immediately.</li>
+        <li><strong>End-to-end happy path.</strong> Run once all handlers and functions are connected. This is your demo to the interviewer.</li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h3>Quick Edge Case Scan</h3>
+      <p style="color:var(--muted);font-size:13px;margin-bottom:10px">Ask "what happens if..." as each step surfaces the relevant concern. Name them aloud, log in PLAN.md, fix or punt explicitly.</p>
+      <ul class="bullets last">
+        <li>Required fields are missing or malformed? <span style="color:var(--muted)">(step 2)</span></li>
+        <li>A required string is empty or contains invalid characters? <span style="color:var(--muted)">(step 3)</span></li>
+        <li>The payload exceeds the maximum allowed size? <span style="color:var(--muted)">(step 3)</span></li>
+        <li>The same request arrives twice? <span style="color:var(--muted)">(idempotency, step 4)</span></li>
+        <li>A downstream dependency is unavailable? <span style="color:var(--muted)">(step 4)</span></li>
+        <li>The client disconnects before the response is sent? <span style="color:var(--muted)">(ctx cancellation, step 4)</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h3>AI Validation Gate (Apply to Every Block)</h3>
+    <div class="grid-3">
+      <div>
+        <div class="sub-label">1. Read</div>
+        <p style="font-size:13px">Read every line. If a line surprises you, stop and understand it before moving on. Skimming is how you inherit bugs.</p>
+      </div>
+      <div>
+        <div class="sub-label">2. Run</div>
+        <p style="font-size:13px">Build and execute. Exercise the code path. A test is best; a <code style="font-family:monospace;font-size:12px;color:var(--pink)">main()</code> call or curl is enough. Never skip this step.</p>
+      </div>
+      <div>
+        <div class="sub-label">3. Explain</div>
+        <p style="font-size:13px">Say out loud what the block does, in one sentence. If you can't, cut it or learn it. Code you can't defend does not ship, even in a 60-minute exercise.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>While the AI Generates</h3>
+    <p style="margin-bottom:12px">You are not idle. The interviewer is watching what you do while waiting.</p>
+    <ul class="bullets last">
+      <li>Review the previous chunk for edge cases not yet handled.</li>
+      <li>Draft the next prompt in a scratch file.</li>
+      <li>Update PLAN.md with any assumptions you just encoded.</li>
+      <li>Read the relevant standard library docs for the next function you'll need.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- PHASE 4: VERIFY -->
+<section id="verify">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 4: Verify</h2>
+    <span class="time-badge">50&ndash;55 min</span>
+  </div>
+
+  <div class="card">
+    <h3>Verification Checklist</h3>
+    <ul class="checklist">
+      <li>
+        <span class="check-icon">&#x2714;</span>
+        <div class="check-text"><strong>Happy path end-to-end:</strong> <span>Run the full flow with a valid input. Confirm the output is correct before anything else.</span></div>
+      </li>
+      <li>
+        <span class="check-icon">&#x2714;</span>
+        <div class="check-text"><strong>One test:</strong> <span>A single happy-path test locks in correct behavior and shows you know how testing works in this codebase.</span></div>
+      </li>
+      <li>
+        <span class="check-icon">&#x2714;</span>
+        <div class="check-text"><strong>Compiler clean:</strong> <span>No type errors. No warnings you haven't acknowledged and explained.</span></div>
+      </li>
+      <li>
+        <span class="check-icon">&#x2714;</span>
+        <div class="check-text"><strong>Errors handled:</strong> <span>Every error return is handled. No silent swallows (<code>_ = err</code>) in the final version.</span></div>
+      </li>
+      <li>
+        <span class="check-icon">&#x2714;</span>
+        <div class="check-text"><strong>Dead code removed:</strong> <span>Unused imports, unused variables, dead branches. Signals you understand exactly what shipped.</span></div>
+      </li>
+      <li>
+        <span class="check-icon">&#x2714;</span>
+        <div class="check-text"><strong>Declare done explicitly:</strong> <span>"I've run the happy path, one test is green, and the compiler is clean. This is my working implementation."</span></div>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<!-- PHASE 5: WRAP -->
+<section id="wrap">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Phase 5: Wrap</h2>
+    <span class="time-badge">55&ndash;60 min</span>
+  </div>
+
+  <p style="color:var(--muted);margin-bottom:20px">
+    Volunteer productionization angles before being asked. The interviewer is planning to probe here. Get ahead of it.
+  </p>
+
+  <div class="grid-2" style="margin-bottom:16px">
+    <div class="card">
+      <h3>Closing Statement Pattern</h3>
+      <div class="comm-pattern">
+"I built [what]. The key trade-offs were [X over Y because Z].<br>
+What I did not cover: [list shortcuts from PLAN.md].<br>
+For production I would add [the most important 2&ndash;3 items].<br>
+Any area you'd like me to go deeper on?"
+      </div>
+      <p style="font-size:12px;color:var(--muted)">Say this out loud. It demonstrates you know the difference between a working prototype and a production system — the core staff-level judgment.</p>
+    </div>
+
+    <div class="card">
+      <h3>Productionization Angles to Volunteer</h3>
+      <ul class="bullets last">
+        <li><strong>Scale:</strong> What breaks first at 10x load? How do you shard or distribute?</li>
+        <li><strong>Reliability:</strong> Retries, timeouts, circuit breakers, idempotency keys.</li>
+        <li><strong>Observability:</strong> Which metrics, logs, and traces would you add first?</li>
+        <li><strong>Testing:</strong> Unit, integration, load. What does a real test strategy look like?</li>
+        <li><strong>Security:</strong> Auth boundary, input validation, secrets management.</li>
+        <li><strong>Deployment:</strong> Config management, feature flags, rollback mechanism.</li>
+        <li><strong>Failure modes:</strong> Top 2 ways this breaks in production, and the mitigations.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h3>Common Shortcuts — Production Alternatives</h3>
+    <table>
+      <tr><th>Shortcut Taken</th><th>Production Alternative</th></tr>
+      <tr>
+        <td>In-memory store</td>
+        <td>Redis or Postgres with appropriate schema, TTL, and expiry logic.</td>
+      </tr>
+      <tr>
+        <td>No auth on handler</td>
+        <td>JWT validation middleware at API gateway; mTLS for service-to-service calls.</td>
+      </tr>
+      <tr>
+        <td>Synchronous processing</td>
+        <td>Kafka queue + worker pool; backpressure measured via consumer lag.</td>
+      </tr>
+      <tr>
+        <td>No context cancellation</td>
+        <td>Pass <code>ctx</code> to all I/O calls; cancel on client disconnect via <code>r.Context()</code>.</td>
+      </tr>
+      <tr>
+        <td>Hardcoded config values</td>
+        <td>Environment variables or config service; secrets via vault or KMS.</td>
+      </tr>
+      <tr>
+        <td>No graceful shutdown</td>
+        <td>SIGTERM handler + <code>http.Server.Shutdown(ctx)</code>; drain in-flight requests first.</td>
+      </tr>
+      <tr>
+        <td>Single instance</td>
+        <td>Horizontal scaling behind load balancer; shared state moves to Redis or DB.</td>
+      </tr>
+    </table>
+  </div>
+
+  <div class="callout staff last">
+    <strong>Use your real experience here.</strong> "In practice, when we've seen this pattern in production, the failure mode was X, not Y." A concrete example from a past incident or architectural decision is the highest-signal thing you can say in the Wrap phase. The interviewer cannot probe what they don't know, but they will remember what you volunteer.
+  </div>
+</section>
+
+<!-- AI PROMPTS -->
+<section id="prompts">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>AI Steering Prompts</h2>
+  </div>
+
+  <p style="color:var(--muted);margin-bottom:20px">
+    Five narrow, purposeful prompt templates. Each targets a specific situation. Use them verbally or typed. Never use a general "help me with this" prompt.
+  </p>
+
+  <div class="prompt-card">
+    <div class="prompt-label">1 &mdash; Explain Unknown Code</div>
+    <div class="prompt-text">Explain [thing] in 2 sentences then show me a few lines of canonical use.</div>
+    <div class="prompt-meta">
+      <div class="prompt-when">When: first move on unfamiliar syntax, library, or pattern.</div>
+      <div class="prompt-why">The sentence cap forces concision. "Canonical use" gets idiomatic patterns, not toy examples.</div>
+    </div>
+  </div>
+
+  <div class="prompt-card">
+    <div class="prompt-label">2 &mdash; Compare Two Approaches</div>
+    <div class="prompt-text">Show me two ways to do [X]. For each: one sentence on when to use it and one sentence on the cost.</div>
+    <div class="prompt-meta">
+      <div class="prompt-when">When: choosing between implementations; before committing to an approach.</div>
+      <div class="prompt-why">Constrained format keeps output scannable in a live session. Forces trade-off thinking, which is what the interviewer is watching for.</div>
+    </div>
+  </div>
+
+  <div class="prompt-card">
+    <div class="prompt-label">3 &mdash; Design the Interface First</div>
+    <div class="prompt-text">Cap the scope and just implement the function name and signature for [handler / service / struct].</div>
+    <div class="prompt-meta">
+      <div class="prompt-when">When: starting any new chunk. Use this before asking for the implementation body.</div>
+      <div class="prompt-why">Highest-signal prompt. Forces the AI to commit to a contract you can review and own before any implementation exists. The interviewer sees you designing, not accepting.</div>
+    </div>
+  </div>
+
+  <div class="prompt-card">
+    <div class="prompt-label">4 &mdash; Audit for Bugs</div>
+    <div class="prompt-text">Read [filename] and list the 5 most likely bugs or edge cases in the current implementation, in order of likelihood and impact.</div>
+    <div class="prompt-meta">
+      <div class="prompt-when">When: Verify phase, or after completing a significant chunk.</div>
+      <div class="prompt-why">"In the current implementation" anchors it to what was built, not generic bugs. "Likelihood and impact" forces prioritization — a staff-level judgment call made visible.</div>
+    </div>
+  </div>
+
+  <div class="prompt-card">
+    <div class="prompt-label">5 &mdash; Simplify</div>
+    <div class="prompt-text">Refactor this function to be simpler. Same behavior, fewer moving parts.</div>
+    <div class="prompt-meta">
+      <div class="prompt-when">When: the AI generated something correct but hard to defend under questioning.</div>
+      <div class="prompt-why">Visible simplification is a positive signal: it shows you prefer readable code over clever code. A judgment call, not a limitation. The interviewer will notice.</div>
+    </div>
+  </div>
+
+  <div class="callout tip last">
+    <strong>Cross-cutting rule:</strong> If you cannot explain a block of generated code in 30 seconds, you do not ship it. Use Prompt 5 (simplify) or Prompt 1 (explain), or cut it entirely. Code you can't defend is worse than a punted feature.
+  </div>
+</section>
+
+<!-- ANTI-PATTERNS -->
+<section id="anti">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Anti-patterns</h2>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h3>Implementation</h3>
+      <ul class="checklist">
+        <li>
+          <span class="check-icon bad">&#x2717;</span>
+          <div class="check-text"><strong>Watching the AI generate while idle.</strong> <span>The interviewer is watching what you do during generation. Always be productive.</span></div>
+        </li>
+        <li>
+          <span class="check-icon bad">&#x2717;</span>
+          <div class="check-text"><strong>Accepting code without running it.</strong> <span>No exceptions. If you can't run it, you can't verify it.</span></div>
+        </li>
+        <li>
+          <span class="check-icon bad">&#x2717;</span>
+          <div class="check-text"><strong>Accepting code you cannot explain.</strong> <span>Cut it or learn it. Defending unknown code is worse than admitting you punted a feature.</span></div>
+        </li>
+        <li>
+          <span class="check-icon bad">&#x2717;</span>
+          <div class="check-text"><strong>Mega-prompts.</strong> <span>Large prompts produce large outputs you can't fully own. One function, one responsibility, one prompt.</span></div>
+        </li>
+        <li>
+          <span class="check-icon bad">&#x2717;</span>
+          <div class="check-text"><strong>Skipping assumptions because the problem looks small.</strong> <span>Small problems have assumptions too. They become scope conflicts mid-implementation.</span></div>
+        </li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>Communication</h3>
+      <ul class="checklist">
+        <li>
+          <span class="check-icon bad">&#x2717;</span>
+          <div class="check-text"><strong>Letting shortcuts live in your head.</strong> <span>Log every shortcut in PLAN.md the moment you take it. You will not remember them all at Wrap time.</span></div>
+        </li>
+        <li>
+          <span class="check-icon bad">&#x2717;</span>
+          <div class="check-text"><strong>Waiting to be asked about productionization.</strong> <span>Volunteer it. Waiting signals you don't think about production naturally.</span></div>
+        </li>
+        <li>
+          <span class="check-icon bad">&#x2717;</span>
+          <div class="check-text"><strong>Defending a poor choice when challenged.</strong> <span>Reconsidering aloud when pushed is a positive signal: "You're right — X has this problem. I'd switch to Y because..."</span></div>
+        </li>
+        <li>
+          <span class="check-icon bad">&#x2717;</span>
+          <div class="check-text"><strong>Constant narration.</strong> <span>Narrate at transitions, not constantly. Silence between decisions shows focus, not confusion.</span></div>
+        </li>
+        <li>
+          <span class="check-icon bad">&#x2717;</span>
+          <div class="check-text"><strong>Repeated hedges about background.</strong> <span>One brief framing early is enough. Do not return to it. Repeated hedging reads as anxiety, not honesty.</span></div>
+        </li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- READINESS -->
+<section id="ready">
+  <div class="phase-label">
+    <div class="phase-dot"></div>
+    <h2>Pre-interview Readiness</h2>
+  </div>
+
+  <div class="grid-2" style="margin-bottom:16px">
+    <div class="card">
+      <h3>Environment Checklist</h3>
+      <ul class="checklist">
+        <li>
+          <span class="check-icon">&#x2714;</span>
+          <div class="check-text"><strong>Language toolchain verified:</strong> <span><code>go version</code> or equivalent. Compiler and test runner confirmed working.</span></div>
+        </li>
+        <li>
+          <span class="check-icon">&#x2714;</span>
+          <div class="check-text"><strong>Go skeleton ready:</strong> <span>50 lines you can explain cold: HTTP handler + struct + error handling. Adapt it, don't generate from scratch.</span></div>
+        </li>
+        <li>
+          <span class="check-icon">&#x2714;</span>
+          <div class="check-text"><strong>AI tool authenticated:</strong> <span>Claude Code open, logged in, tokens sufficient for 60+ minutes.</span></div>
+        </li>
+        <li>
+          <span class="check-icon">&#x2714;</span>
+          <div class="check-text"><strong>PLAN.md template open:</strong> <span>Scratch file ready. Fill in Goal, Assumptions, Scope in Phase 2. Add Shortcuts column as Phase 3 proceeds.</span></div>
+        </li>
+        <li>
+          <span class="check-icon">&#x2714;</span>
+          <div class="check-text"><strong>HTTP tools ready:</strong> <span><code>curl</code>, <code>hey</code>, or <code>vegeta</code> available if the problem involves an HTTP endpoint.</span></div>
+        </li>
+        <li>
+          <span class="check-icon">&#x2714;</span>
+          <div class="check-text"><strong>Screen share tested:</strong> <span>IDE, terminal, and browser all visible and readable at screen-share resolution.</span></div>
+        </li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>Rubric Coverage by Phase</h3>
+      <table style="margin-bottom:16px">
+        <tr><th>What They Evaluate</th><th>Phase(s)</th></tr>
+        <tr>
+          <td>Structure and decomposition</td>
+          <td style="color:var(--c-frame)">Frame, Sketch</td>
+        </tr>
+        <tr>
+          <td>Communication</td>
+          <td style="color:var(--muted)">All phases + cross-cutting</td>
+        </tr>
+        <tr>
+          <td>AI steering effectiveness</td>
+          <td style="color:var(--c-impl)">Implement + cross-cutting</td>
+        </tr>
+        <tr>
+          <td>Understanding the code</td>
+          <td style="color:var(--c-impl)">Cross-cutting, sealed at Verify</td>
+        </tr>
+        <tr>
+          <td>Code quality and edge cases</td>
+          <td style="color:var(--c-verify)">Implement, Verify</td>
+        </tr>
+        <tr>
+          <td>Trade-offs and productionization</td>
+          <td style="color:var(--c-wrap)">Sketch, Implement, Wrap</td>
+        </tr>
+      </table>
+      <div class="sub-label">Decision narration pattern</div>
+      <div class="comm-pattern">
+"I'm going to do [X] because [Y].<br>
+Alternative is [Z], which costs [W].<br>
+Going with [X]."
+      </div>
+      <p style="font-size:12px;color:var(--muted)">Three sentences max. Silence between decisions is fine.</p>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px">
+    <h3>Recovery Phrases — Memorize These</h3>
+    <p style="color:var(--muted);font-size:13px;margin-bottom:14px">Two verbal moves for when you're stuck or uncertain. Use them confidently: both signal good engineering judgment, not weakness.</p>
+    <div style="margin-bottom:16px">
+      <div class="sub-label">Buy thinking time</div>
+      <div class="comm-pattern">"Let me trace through this for a moment."</div>
+      <p style="font-size:13px;color:var(--muted)">Use when you need 20&ndash;30 seconds to reason through output before speaking. Silence without framing reads as lost. This phrase reads as deliberate.</p>
+    </div>
+    <div>
+      <div class="sub-label">Honest uncertainty</div>
+      <div class="comm-pattern">"Let me verify rather than guess. Give me a moment with Claude and I'll explain it back."</div>
+      <p style="font-size:13px;color:var(--muted)">Use when you don't fully understand a generated block and need to ask the AI to explain it before you can own it. This demonstrates exactly the validation discipline the interviewer is looking for — it is not an admission of failure.</p>
+    </div>
+  </div>
+
+  <div class="callout tip last">
+    <strong>Final prep focus:</strong> Practice reading Go code, not writing it. Reading speed matters more than typing speed in this format. Spend one hour reading real Go HTTP handlers and standard library source cold. You are not trying to become an IC — you are trying to validate AI output faster and with more confidence.
+  </div>
+</section>
+
+</main>
+</body>
+</html>

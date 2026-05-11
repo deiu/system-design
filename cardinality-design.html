@@ -1,0 +1,1654 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>High-Cardinality Metric Handling — Staff Engineer Reference</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --blue: #58a6ff;
+      --green: #3fb950;
+      --orange: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+      --teal: #39d353;
+      --pink: #f778ba;
+      --c-frame: #3498db;
+      --c-est: #27ae60;
+      --c-sketch: #e67e22;
+      --c-zoom: #8e44ad;
+      --c-harden: #e74c3c;
+      --c-wrap: #16a085;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Helvetica, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      display: flex;
+    }
+
+    nav {
+      width: 220px;
+      min-width: 220px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 24px 0;
+      flex-shrink: 0;
+      order: 1;
+    }
+
+    nav h2 {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 0 20px 12px;
+    }
+
+    nav a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 20px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      border-right: 3px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+    }
+
+    nav a:hover {
+      color: var(--text);
+    }
+
+    nav a.frame {
+      border-right-color: var(--c-frame);
+      color: #7fbde8;
+    }
+
+    nav a.est {
+      border-right-color: var(--c-est);
+      color: #6ec47f;
+    }
+
+    nav a.sketch {
+      border-right-color: var(--c-sketch);
+      color: #d9a05a;
+    }
+
+    nav a.zoom {
+      border-right-color: var(--c-zoom);
+      color: #b07dd4;
+    }
+
+    nav a.harden {
+      border-right-color: var(--c-harden);
+      color: #e87c75;
+    }
+
+    nav a.wrap {
+      border-right-color: var(--c-wrap);
+      color: #4dbfa9;
+    }
+
+    main {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .page-header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 32px 48px 28px;
+    }
+
+    .page-header h1 {
+      font-size: 26px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .page-header p {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .header-meta {
+      display: flex;
+      gap: 16px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid;
+    }
+
+    .badge.scale {
+      color: var(--orange);
+      border-color: #5a4010;
+      background: #1f1a0e;
+    }
+
+    .badge.type {
+      color: var(--blue);
+      border-color: #0c2a4a;
+      background: #0d1e33;
+    }
+
+    .badge.time {
+      color: var(--green);
+      border-color: #0d3318;
+      background: #0c1f12;
+    }
+
+    .badge.warn {
+      color: var(--red);
+      border-color: #3a1010;
+      background: #1a0808;
+    }
+
+    section {
+      padding: 40px 48px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    section:last-child {
+      border-bottom: none;
+    }
+
+    .phase-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .phase-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .phase-label h2 {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .phase-label .time-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 22px;
+      margin-bottom: 16px;
+    }
+
+    .card h3 {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+    }
+
+    .scope-box {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.9;
+    }
+
+    .scope-in {
+      color: var(--green);
+    }
+
+    .scope-out {
+      color: var(--red);
+    }
+
+    .scope-key {
+      color: var(--muted);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    th {
+      background: #1c2128;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      padding: 9px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 9px 14px;
+      border-bottom: 1px solid #21262d;
+      vertical-align: top;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    td code {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--pink);
+    }
+
+    .code-block {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.7;
+      overflow-x: auto;
+      margin-bottom: 16px;
+      color: #c9d1d9;
+    }
+
+    .code-block .kw {
+      color: var(--purple);
+    }
+
+    .code-block .ty {
+      color: var(--blue);
+    }
+
+    .code-block .cm {
+      color: var(--muted);
+    }
+
+    .code-block .st {
+      color: var(--green);
+    }
+
+    .code-block .nm {
+      color: var(--orange);
+    }
+
+    ul.bullets {
+      list-style: none;
+      padding: 0;
+      margin-bottom: 16px;
+    }
+
+    ul.bullets li {
+      padding: 5px 0 5px 20px;
+      position: relative;
+      color: var(--text);
+    }
+
+    ul.bullets li::before {
+      content: "▸";
+      position: absolute;
+      left: 0;
+      color: var(--muted);
+    }
+
+    .callout {
+      border-radius: 6px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      border-left: 3px solid;
+      font-size: 13px;
+    }
+
+    .callout.staff {
+      background: #1a1430;
+      border-color: var(--purple);
+      color: #cbb8f5;
+    }
+
+    .callout.warn {
+      background: #1f1a0e;
+      border-color: var(--orange);
+      color: #e8c57a;
+    }
+
+    .callout.info {
+      background: #0d1e33;
+      border-color: var(--blue);
+      color: #8ec5f5;
+    }
+
+    .callout.risk {
+      background: #1e0d0d;
+      border-color: var(--red);
+      color: #f08080;
+    }
+
+    .callout strong {
+      font-weight: 700;
+    }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      text-align: center;
+    }
+
+    .metric-card .val {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--blue);
+      margin-bottom: 4px;
+    }
+
+    .metric-card .lbl {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    .metric-card .sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .tech-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 12px 0;
+      border-bottom: 1px solid #21262d;
+    }
+
+    .tech-row:last-child {
+      border-bottom: none;
+    }
+
+    .tech-name {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--pink);
+      min-width: 150px;
+      padding-top: 1px;
+    }
+
+    .tech-use {
+      color: var(--text);
+      font-size: 13px;
+      flex: 1;
+    }
+
+    .tech-tradeoff {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .checklist {
+      list-style: none;
+      padding: 0;
+    }
+
+    .checklist li {
+      display: flex;
+      gap: 10px;
+      padding: 6px 0;
+      border-bottom: 1px solid #21262d;
+      font-size: 13px;
+    }
+
+    .checklist li:last-child {
+      border-bottom: none;
+    }
+
+    .check-icon {
+      color: var(--green);
+      font-size: 14px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .check-icon.warn {
+      color: var(--orange);
+    }
+
+    .check-text {
+      flex: 1;
+    }
+
+    .check-text strong {
+      color: var(--text);
+    }
+
+    .check-text span {
+      color: var(--muted);
+    }
+
+    .tradeoff-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+    }
+
+    .tradeoff-item h4 {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .tradeoff-item .chose {
+      color: var(--green);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .gave {
+      color: var(--orange);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .when {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .diagram-wrap {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+
+    .schema-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: #0d1117;
+      border-radius: 4px;
+      border-left: 2px solid var(--border);
+    }
+
+    .tier-row {
+      display: flex;
+      gap: 0;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .tier-cell {
+      flex: 1;
+      padding: 14px 16px;
+      border-right: 1px solid var(--border);
+    }
+
+    .tier-cell:last-child {
+      border-right: none;
+    }
+
+    .tier-cell .tier-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 6px;
+    }
+
+    .tier-cell .tier-val {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .tier-cell .tier-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .tier-hot {
+      background: #1a1206;
+    }
+
+    .tier-warm {
+      background: #0d1e14;
+    }
+
+    .tier-cold {
+      background: #0d1520;
+    }
+
+    #frame .phase-dot {
+      background: var(--c-frame);
+    }
+
+    #frame .phase-label h2 {
+      color: #7fbde8;
+    }
+
+    #est .phase-dot {
+      background: var(--c-est);
+    }
+
+    #est .phase-label h2 {
+      color: #6ec47f;
+    }
+
+    #sketch .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #sketch .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #models .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #models .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #tech .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #tech .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #zoom .phase-dot {
+      background: var(--c-zoom);
+    }
+
+    #zoom .phase-label h2 {
+      color: #b07dd4;
+    }
+
+    #harden .phase-dot {
+      background: var(--c-harden);
+    }
+
+    #harden .phase-label h2 {
+      color: #e87c75;
+    }
+
+    #wrap .phase-dot {
+      background: var(--c-wrap);
+    }
+
+    #wrap .phase-label h2 {
+      color: #4dbfa9;
+    }
+
+    @media (max-width: 900px) {
+
+      .grid-2,
+      .grid-3,
+      .metrics-row {
+        grid-template-columns: 1fr;
+      }
+
+      nav {
+        display: none;
+      }
+
+      section {
+        padding: 28px 24px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <nav>
+    <h2>Cardinality</h2>
+    <a href="#frame" class="frame">Phase 1: Frame</a>
+    <a href="#est" class="est">Phase 2: Estimate</a>
+    <a href="#models" class="sketch">Data Models</a>
+    <a href="#sketch" class="sketch">Architecture</a>
+    <a href="#tech" class="sketch">Tech Decisions</a>
+    <a href="#zoom" class="zoom">DDSketch Zoom</a>
+    <a href="#harden" class="harden">Phase 5: Harden</a>
+    <a href="#wrap" class="wrap">Phase 6: Wrap</a>
+  </nav>
+
+  <main>
+
+    <div class="page-header">
+      <h1>High-Cardinality Metric Handling</h1>
+      <p>Pre-aggregation strategies, cardinality budgets, and DDSketch percentiles at 10 billion unique time series. Staff Engineer reference.</p>
+      <div class="header-meta">
+        <span class="badge scale">Fleet scale &middot; 10B unique series</span>
+        <span class="badge type">Metrics / Pre-Aggregation Archetype</span>
+        <span class="badge time">60-minute interview</span>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 1: FRAME -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="frame">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 1: Frame</h2>
+        <span class="time-badge">0&ndash;5 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Clarifying Questions Asked</h3>
+          <ul class="bullets">
+            <li>What is the write volume and cardinality? <strong style="color:var(--blue)">1 million data points/sec; up to 10 billion unique time series (metric_name &times; tag combination).</strong></li>
+            <li>What does "high cardinality" mean in practice here? <strong style="color:var(--blue)">Tags whose values are unbounded or near-unbounded: user_id, request_id, container_id, trace_id. A single metric with one high-cardinality tag can produce millions of unique series.</strong></li>
+            <li>What aggregations must be supported? <strong style="color:var(--blue)">avg, min, max, sum, count, p50, p75, p90, p95, p99. Percentile aggregations require special handling (not additively mergeable).</strong></li>
+            <li>What is the query latency target? <strong style="color:var(--blue)">p99 dashboard query over a 1-hour window for up to 1,000 series: &lt; 500ms.</strong></li>
+            <li>Can we lose precision on percentiles? <strong style="color:var(--blue)">Yes. Approximate percentiles within 1% relative error are acceptable.</strong></li>
+            <li>Is there a cardinality limit per organization? <strong style="color:var(--blue)">Yes. Soft limit: 10 million active series/org. Hard limit: 20 million. Above that, new series are rejected.</strong></li>
+            <li>What happens when a cardinality bomb fires? <strong style="color:var(--blue)">The new series are dropped and the customer receives a cardinality warning in their UI and an email alert.</strong></li>
+            <li>Multi-tenant? <strong style="color:var(--blue)">Yes. 10,000 organizations. Cardinality is tracked and enforced per org.</strong></li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Problem Statement + Scope</h3>
+          <div class="scope-box">
+            <div><span class="scope-key">Problem:</span> A metrics system that handles high-cardinality<br>
+              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tag combinations by pre-aggregating at ingest<br>
+              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;time, enforcing per-org cardinality budgets,<br>
+              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;and computing approximate percentiles using<br>
+              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;mergeable sketches.</div>
+            <br>
+            <div><span class="scope-in">&#10003; In scope:</span><br>
+              &nbsp;&nbsp;cardinality detection and budgeting<br>
+              &nbsp;&nbsp;pre-aggregation pipeline (min/max/sum/count per window)<br>
+              &nbsp;&nbsp;DDSketch for approximate percentiles<br>
+              &nbsp;&nbsp;cardinality explosion detection<br>
+              &nbsp;&nbsp;tag value normalization<br>
+              &nbsp;&nbsp;per-org cardinality enforcement
+            </div>
+            <br>
+            <div><span class="scope-out">&#10007; Out of scope:</span><br>
+              &nbsp;&nbsp;raw time-series storage engine (pre-existing TSDB)<br>
+              &nbsp;&nbsp;alerting pipeline<br>
+              &nbsp;&nbsp;log-based metrics<br>
+              &nbsp;&nbsp;tracing-derived metrics
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> The cardinality problem has two distinct failure modes. The first is storage explosion: 10 billion series &times; 1 KB average chunk size = 10 PB of hot storage. The second is index explosion: the series index (metric_name &times; tag_key &times; tag_value &rarr; series_id) itself becomes a bottleneck when tag values are unbounded. Pre-aggregation solves the storage problem. Cardinality budgets solve the index problem. You need both — and they must work together. Start by establishing these as two separate requirements before proposing any solution.
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 2: ESTIMATE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="est">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 2: Estimate</h2>
+        <span class="time-badge">5&ndash;10 min</span>
+      </div>
+
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="val">10B</div>
+          <div class="lbl">Unique Series</div>
+          <div class="sub">given</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">1M/s</div>
+          <div class="lbl">Write Rate</div>
+          <div class="sub">1M data points/sec (given)</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~500 GB</div>
+          <div class="lbl">Series Index Size</div>
+          <div class="sub">10B &times; 50 bytes per entry</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~800 GB</div>
+          <div class="lbl">Inverted Index Size</div>
+          <div class="sub">10B &times; 4 tags &times; 20B per entry</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Estimation Table</h3>
+        <table>
+          <tr>
+            <th>Layer</th>
+            <th>Scale</th>
+            <th>Technology</th>
+            <th>Shards / Partitions</th>
+            <th>Replicas</th>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--orange);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data in Transit</td>
+          </tr>
+          <tr>
+            <td>Ingest stream</td>
+            <td style="color:var(--blue)">1M pts/sec &middot; 16 MB/s</td>
+            <td><code>Kafka</code></td>
+            <td>128 partitions (series_hash mod N &middot; ~8K msgs/sec each)</td>
+            <td>3</td>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--purple);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest &mdash; Indexes</td>
+          </tr>
+          <tr>
+            <td>Forward index (series_id &rarr; metadata)</td>
+            <td style="color:var(--red)">500 GB (10B &times; 50 B)</td>
+            <td><code>Redis Hash</code></td>
+            <td>10 shards (50 GB each &middot; partitioned by series_hash)</td>
+            <td>2</td>
+          </tr>
+          <tr>
+            <td>Inverted index (tag_key=val &rarr; series IDs)</td>
+            <td style="color:var(--red)">800 GB (40B entries &times; 20 B)</td>
+            <td><code>RocksDB</code></td>
+            <td>16 shards (50 GB each &middot; partitioned by org_id &times; metric_name)</td>
+            <td>2</td>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--green);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest &mdash; Storage</td>
+          </tr>
+          <tr>
+            <td>Raw hot tier (10s resolution &middot; 15d)</td>
+            <td style="color:var(--red)">~21 TB (1.4 TB/day &times; 15)</td>
+            <td><code>SSD-backed TSDB</code></td>
+            <td>8 shards (~2.6 TB each)</td>
+            <td>3</td>
+          </tr>
+          <tr>
+            <td>Pre-agg warm tier (1-min rollup &middot; 15d)</td>
+            <td style="color:var(--orange)">~1 TB (70 GB/day &times; 15)</td>
+            <td><code>SSD-backed TSDB</code></td>
+            <td>4 shards (~250 GB each)</td>
+            <td>2</td>
+          </tr>
+          <tr>
+            <td>DDSketch store (hourly compact &middot; 15d)</td>
+            <td style="color:var(--green)">~100 GB (150K p99 series &times; 2 KB &times; 360 h)</td>
+            <td><code>S3</code></td>
+            <td>n/a (object store)</td>
+            <td>3 (S3 default)</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Architectural Consequences</h3>
+        <ul class="bullets">
+          <li>500 GB series index does not fit in a single node's RAM. Shard the index by org_id &times; metric_name prefix across 10+ nodes.</li>
+          <li>50M active series generating 1M writes/sec: average 1 write per 50 seconds per active series. Most series are not writing every second — typical metric intervals are 10s&ndash;60s.</li>
+          <li>Pre-aggregation is not optional: without it, 1.4 TB/day of raw storage. With 1-min pre-agg, 70 GB/day. Pre-aggregating at ingest time (before storage) saves both storage and query-time CPU.</li>
+          <li>Percentile pre-aggregation cannot use simple statistics (sum/count). p99 of p99s is not p99 of the combined set. Requires mergeable sketches (DDSketch / t-digest) stored per bucket per series.</li>
+          <li>Cardinality budgets must be enforced at ingest time, not retroactively. A cardinality bomb that writes 10M series before being detected causes storage and index damage that cannot be undone quickly.</li>
+          <li>Sizing class: Fleet scale (10B series, 1 PB+ total storage across tiers). Sharded index, pre-aggregation pipeline, sketch-based percentiles.</li>
+        </ul>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Sizing Class</h3>
+        <table>
+          <tr><th>Result</th><th>Class</th><th>Implication</th></tr>
+          <tr>
+            <td style="color:var(--muted)">&lt; 1k QPS, &lt; 1 TB</td>
+            <td style="color:var(--green);font-weight:700">Single machine</td>
+            <td>One Postgres, one app server. Do not over-engineer.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">1k&ndash;100k QPS, 1&ndash;100 TB</td>
+            <td style="color:var(--orange);font-weight:700">Small cluster</td>
+            <td>Horizontal app tier, one primary DB + read replicas, basic caching.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">100k&ndash;1M QPS, 100 TB&ndash;1 PB</td>
+            <td style="color:var(--red);font-weight:700">Distributed system</td>
+            <td>Sharding, Kafka, CDN, purpose-built storage.</td>
+          </tr>
+          <tr>
+            <td style="color:var(--muted)">&gt; 1M QPS, &gt; 1 PB</td>
+            <td style="color:var(--purple);font-weight:700">Fleet scale</td>
+            <td>Everything distributed, custom storage, multi-region.</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <strong>Two-number method:</strong> 10 billion series &times; 50 bytes index entry = 500 GB for the series index alone. That is before any data. At 1M writes/sec, if even 1% of writes create a new series, that is 10,000 new series/sec — and the series index grows by 500 KB/sec. Cardinality control is therefore a write-path concern, not a storage concern. You need to stop new series before they hit the index.
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Infrastructure Reference: Capacity &amp; Throughput per Node</h3>
+        <table>
+          <tr>
+            <th>System</th>
+            <th>Node Storage</th>
+            <th>RAM per Node</th>
+            <th>Write Throughput</th>
+            <th>Read Throughput</th>
+            <th>Key Constraint</th>
+          </tr>
+          <tr>
+            <td><strong>Postgres</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>64&ndash;256 GB</td>
+            <td>1k&ndash;10k writes/sec (ACID + fsync)</td>
+            <td>10k&ndash;100k QPS (indexed)</td>
+            <td>Single writer; read scale via replicas; ~500 connections (use PgBouncer)</td>
+          </tr>
+          <tr>
+            <td><strong>Redis</strong></td>
+            <td>RAM only</td>
+            <td>32&ndash;128 GB usable</td>
+            <td>100k&ndash;500k ops/sec</td>
+            <td>500k&ndash;1M ops/sec</td>
+            <td>RAM is the hard ceiling; single-threaded command loop; Redis Cluster for horizontal scale</td>
+          </tr>
+          <tr>
+            <td><strong>Kafka</strong></td>
+            <td>1&ndash;8 TB disk</td>
+            <td>32&ndash;64 GB (page cache)</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>Partitions are the parallelism unit; max ~4k partitions/broker; throughput scales linearly with brokers</td>
+          </tr>
+          <tr>
+            <td><strong>Cassandra</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>32&ndash;64 GB</td>
+            <td>10k&ndash;100k writes/sec</td>
+            <td>5k&ndash;50k reads/sec</td>
+            <td>Optimized for writes (LSM); reads expensive if not partition-key-aligned; RF=3 typical</td>
+          </tr>
+          <tr>
+            <td><strong>TSDB</strong></td>
+            <td>1&ndash;8 TB SSD</td>
+            <td>32&ndash;128 GB</td>
+            <td>1M&ndash;10M samples/sec</td>
+            <td>100&ndash;1k queries/sec</td>
+            <td>Cardinality is the real limit; ~1 KB RAM per active series; Gorilla ~16 bytes/point</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- DATA MODELS & SCHEMAS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="models">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Data Models &amp; Schemas</h2>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <h3>Ingested Data Point (wire format)</h3>
+            <table>
+              <tr>
+                <th>Field</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>metric_name</code></td>
+                <td>string</td>
+                <td>e.g., <code>http.request.duration_ms</code></td>
+              </tr>
+              <tr>
+                <td><code>tags</code></td>
+                <td>map[string]string</td>
+                <td>e.g., <code>{service: checkout, host: web-01, user_id: u_abc123}</code></td>
+              </tr>
+              <tr>
+                <td><code>timestamp_ns</code></td>
+                <td>int64</td>
+                <td>Unix nanoseconds</td>
+              </tr>
+              <tr>
+                <td><code>value</code></td>
+                <td>float64</td>
+                <td>raw measurement</td>
+              </tr>
+              <tr>
+                <td><code>org_id</code></td>
+                <td>string</td>
+                <td>injected by the agent proxy; not in original metric</td>
+              </tr>
+            </table>
+            <div class="schema-note">The series key is <code>hash(metric_name, sorted(tag_pairs))</code>. Any tag with a high-cardinality value (e.g., user_id=u_abc123) makes this series unique per user. A single metric emitting one data point per user per second across 1M users = 1M unique series for that metric alone.</div>
+          </div>
+
+          <div class="card">
+            <h3>Series Registry Entry (in RocksDB series index)</h3>
+            <table>
+              <tr>
+                <th>Field</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>series_id</code></td>
+                <td>uint64</td>
+                <td>hash of (org_id, metric_name, sorted_tag_pairs); PRIMARY KEY</td>
+              </tr>
+              <tr>
+                <td><code>org_id</code></td>
+                <td>string</td>
+                <td>tenant; part of partition key</td>
+              </tr>
+              <tr>
+                <td><code>metric_name</code></td>
+                <td>string</td>
+                <td>forward index</td>
+              </tr>
+              <tr>
+                <td><code>tags</code></td>
+                <td>map[string]string</td>
+                <td>forward index</td>
+              </tr>
+              <tr>
+                <td><code>first_seen_ns</code></td>
+                <td>int64</td>
+                <td>when this series was first written</td>
+              </tr>
+              <tr>
+                <td><code>last_seen_ns</code></td>
+                <td>int64</td>
+                <td>updated on every write; used for stale series GC</td>
+              </tr>
+              <tr>
+                <td><code>active</code></td>
+                <td>bool</td>
+                <td>false if series not written in &gt; 30 days (eligible for GC)</td>
+              </tr>
+              <tr>
+                <td><code>cardinality_bucket</code></td>
+                <td>string</td>
+                <td>which cardinality quota bucket this series counts toward (per org_id &times; metric_name)</td>
+              </tr>
+            </table>
+            <div class="schema-note">Inverted index: for each (org_id, metric_name, tag_key, tag_value), maintain a sorted list of series_ids. This enables tag-filter queries: "give me all series for metric_name=http.request.duration_ms where service=checkout." Inverted index entries are ~20 bytes each; at 10B series &times; avg 4 tags = 40B entries &times; 20 bytes = 800 GB. Sharded across 16 nodes.</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <h3>Pre-Aggregation Bucket (one per series per 1-min window)</h3>
+            <table>
+              <tr>
+                <th>Field</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>series_id</code></td>
+                <td>uint64</td>
+                <td>which series</td>
+              </tr>
+              <tr>
+                <td><code>window_start_ms</code></td>
+                <td>int64</td>
+                <td>start of the 1-minute bucket (floor to minute boundary)</td>
+              </tr>
+              <tr>
+                <td><code>count</code></td>
+                <td>uint64</td>
+                <td>number of data points in this window</td>
+              </tr>
+              <tr>
+                <td><code>sum</code></td>
+                <td>float64</td>
+                <td>sum of values; used to compute avg = sum / count</td>
+              </tr>
+              <tr>
+                <td><code>min</code></td>
+                <td>float64</td>
+                <td>minimum value in this window</td>
+              </tr>
+              <tr>
+                <td><code>max</code></td>
+                <td>float64</td>
+                <td>maximum value in this window</td>
+              </tr>
+              <tr>
+                <td><code>ddsketch</code></td>
+                <td>bytes</td>
+                <td>serialized DDSketch (~2 KB); stores the distribution for percentile queries</td>
+              </tr>
+              <tr>
+                <td><code>last_updated_ns</code></td>
+                <td>int64</td>
+                <td>used to detect stale buckets and flush to storage</td>
+              </tr>
+            </table>
+            <div class="schema-note">Pre-aggregation buckets are held in memory (Redis or in-process hash map) for the current window. On window close (every 60 seconds), buckets are serialized and written to the TSDB. Holding 50M active series &times; 1 bucket &times; ~2.3 KB per bucket = ~115 GB in RAM. This requires a dedicated aggregation tier, not per-ingestor aggregation.</div>
+          </div>
+
+          <div class="card">
+            <h3>Cardinality Quota Record (in Redis per org &times; metric)</h3>
+            <table>
+              <tr>
+                <th>Field</th>
+                <th>Type</th>
+                <th>Notes</th>
+              </tr>
+              <tr>
+                <td><code>key</code></td>
+                <td><code>card:{org_id}:{metric_name}</code></td>
+                <td>Redis hash</td>
+              </tr>
+              <tr>
+                <td><code>active_series_count</code></td>
+                <td>int</td>
+                <td>current number of active series for this metric within this org</td>
+              </tr>
+              <tr>
+                <td><code>soft_limit</code></td>
+                <td>int</td>
+                <td>org's configured soft limit (warning threshold)</td>
+              </tr>
+              <tr>
+                <td><code>hard_limit</code></td>
+                <td>int</td>
+                <td>org's hard limit (rejection threshold)</td>
+              </tr>
+              <tr>
+                <td><code>last_new_series_ns</code></td>
+                <td>int64</td>
+                <td>timestamp of most recent new series creation</td>
+              </tr>
+              <tr>
+                <td><code>new_series_rate_per_min</code></td>
+                <td>float</td>
+                <td>rolling 1-min rate of new series creation; used for cardinality bomb detection</td>
+              </tr>
+              <tr>
+                <td><code>bomb_detected_at</code></td>
+                <td>int64</td>
+                <td>non-zero if a cardinality bomb is currently active</td>
+              </tr>
+            </table>
+            <div class="schema-note">Cardinality bomb detection threshold: if new_series_rate_per_min &gt; 10,000 for any (org_id, metric_name) pair, flag as a cardinality bomb. Immediately start rejecting new series for that metric until the rate drops below 1,000/min. Alert the customer and internal ops.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 3: ARCHITECTURE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="sketch">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 3: Architecture</h2>
+        <span class="time-badge">10&ndash;25 min</span>
+      </div>
+
+      <div class="diagram-wrap">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 900"
+          style="width:100%;min-width:960px;font-family:system-ui,-apple-system,sans-serif;">
+          <defs>
+            <marker id="arrW" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#30363d" />
+            </marker>
+            <marker id="arrB" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#58a6ff" />
+            </marker>
+            <marker id="arrO" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#d29922" />
+            </marker>
+          </defs>
+
+          <rect width="1400" height="900" fill="#0d1117" />
+
+          <!-- Panel divider -->
+          <line x1="700" y1="0" x2="700" y2="900" stroke="#21262d" stroke-width="1" stroke-dasharray="4,4" />
+
+          <!-- Panel labels -->
+          <text x="20" y="24" font-size="13" font-weight="700" fill="#d29922" letter-spacing="1.5">INGEST &amp; PRE-AGG PATH</text>
+          <line x1="0" y1="30" x2="700" y2="30" stroke="#2a2200" stroke-width="1" />
+          <text x="720" y="24" font-size="13" font-weight="700" fill="#58a6ff" letter-spacing="1.5">QUERY PATH</text>
+          <line x1="700" y1="30" x2="1400" y2="30" stroke="#0c2040" stroke-width="1" />
+
+          <!-- ═══ INGEST PATH ═══ -->
+
+          <!-- Agent / SDK -->
+          <rect x="220" y="50" width="220" height="56" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5" />
+          <text x="330" y="73" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">Agent / SDK</text>
+          <text x="330" y="92" text-anchor="middle" font-size="12" fill="#8b949e">emits (metric_name, tags, value, timestamp)</text>
+
+          <!-- Arrow Agent -> Ingestor -->
+          <line x1="330" y1="106" x2="330" y2="140" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrW)" />
+
+          <!-- Ingestor Service -->
+          <rect x="160" y="140" width="340" height="68" rx="6" fill="#1c2128" stroke="#d29922" stroke-width="1.5" />
+          <text x="330" y="162" text-anchor="middle" font-size="13" font-weight="700" fill="#d29922">Ingestor Service</text>
+          <text x="330" y="180" text-anchor="middle" font-size="12" fill="#8b949e">validates org_id; resolves series_id from index</text>
+          <text x="330" y="196" text-anchor="middle" font-size="12" fill="#8b949e">checks cardinality quota; shards by series_id</text>
+
+          <!-- Arrow Ingestor -> Series Index (right) -->
+          <line x1="500" y1="174" x2="560" y2="174" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrW)" />
+          <text x="510" y="167" font-size="11" fill="#8b949e">lookup</text>
+
+          <!-- Series Index -->
+          <rect x="560" y="148" width="120" height="52" rx="6" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5" />
+          <text x="620" y="167" text-anchor="middle" font-size="12" font-weight="700" fill="#bc8cff">Series Index</text>
+          <text x="620" y="182" text-anchor="middle" font-size="11" fill="#8b949e">RocksDB, sharded</text>
+          <text x="620" y="195" text-anchor="middle" font-size="11" fill="#8b949e">series_id lookup</text>
+
+          <!-- Arrow Series Index -> Cardinality Guard (down) -->
+          <line x1="620" y1="200" x2="620" y2="230" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrW)" />
+
+          <!-- Cardinality Guard -->
+          <rect x="540" y="230" width="160" height="52" rx="6" fill="#1c2128" stroke="#39d353" stroke-width="1.5" />
+          <text x="620" y="250" text-anchor="middle" font-size="12" font-weight="700" fill="#39d353">Cardinality Guard</text>
+          <text x="620" y="265" text-anchor="middle" font-size="11" fill="#8b949e">Redis per-org per-metric</text>
+          <text x="620" y="278" text-anchor="middle" font-size="11" fill="#8b949e">429 if over hard limit</text>
+
+          <!-- Arrow Ingestor -> Pre-Agg Tier (down) -->
+          <line x1="330" y1="208" x2="330" y2="250" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrW)" />
+
+          <!-- Pre-Aggregation Tier -->
+          <rect x="100" y="250" width="460" height="130" rx="6" fill="#1c2128" stroke="#e67e22" stroke-width="1.5" />
+          <text x="330" y="272" text-anchor="middle" font-size="13" font-weight="700" fill="#d9a05a">Pre-Aggregation Tier</text>
+          <text x="330" y="289" text-anchor="middle" font-size="12" fill="#8b949e">in-memory accumulator per series_id per 1-min bucket</text>
+          <text x="330" y="304" text-anchor="middle" font-size="12" fill="#8b949e">consistent hash routing: same series always to same pod</text>
+
+          <!-- Sub-boxes inside Pre-Agg Tier -->
+          <rect x="115" y="316" width="130" height="48" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="1" />
+          <text x="180" y="334" text-anchor="middle" font-size="12" font-weight="700" fill="#e6edf3">Min/Max/Sum</text>
+          <text x="180" y="350" text-anchor="middle" font-size="12" fill="#8b949e">Count</text>
+          <text x="180" y="362" text-anchor="middle" font-size="11" fill="#8b949e">additive stats</text>
+
+          <rect x="265" y="316" width="130" height="48" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="1" />
+          <text x="330" y="334" text-anchor="middle" font-size="12" font-weight="700" fill="#bc8cff">DDSketch</text>
+          <text x="330" y="350" text-anchor="middle" font-size="12" fill="#8b949e">Merge</text>
+          <text x="330" y="362" text-anchor="middle" font-size="11" fill="#8b949e">percentile sketch</text>
+
+          <rect x="415" y="316" width="130" height="48" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="1" />
+          <text x="480" y="334" text-anchor="middle" font-size="12" font-weight="700" fill="#3fb950">Window Flush</text>
+          <text x="480" y="350" text-anchor="middle" font-size="12" fill="#8b949e">on close</text>
+          <text x="480" y="362" text-anchor="middle" font-size="11" fill="#8b949e">every 60 seconds</text>
+
+          <!-- Arrow Pre-Agg -> Kafka -->
+          <line x1="330" y1="380" x2="330" y2="420" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrW)" />
+
+          <!-- Kafka -->
+          <rect x="130" y="420" width="400" height="56" rx="6" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5" />
+          <text x="330" y="445" text-anchor="middle" font-size="13" font-weight="700" fill="#bc8cff">Kafka: pre_agg_events</text>
+          <text x="330" y="463" text-anchor="middle" font-size="12" fill="#8b949e">sealed buckets published on window close (every 60s); keyed by (org_id, series_id)</text>
+
+          <!-- Arrow Kafka -> TSDB Writer -->
+          <line x1="330" y1="476" x2="330" y2="516" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrW)" />
+
+          <!-- TSDB Writer -->
+          <rect x="170" y="516" width="320" height="56" rx="6" fill="#1c2128" stroke="#39d353" stroke-width="1.5" />
+          <text x="330" y="539" text-anchor="middle" font-size="13" font-weight="700" fill="#39d353">TSDB Writer</text>
+          <text x="330" y="557" text-anchor="middle" font-size="12" fill="#8b949e">writes aggregated buckets to TSDB hot tier; writes DDSketch blobs to sketch store</text>
+
+          <!-- Arrow TSDB Writer -> TSDB Hot -->
+          <line x1="260" y1="572" x2="190" y2="620" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrW)" />
+
+          <!-- TSDB Hot Tier -->
+          <rect x="60" y="620" width="230" height="52" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5" />
+          <text x="175" y="641" text-anchor="middle" font-size="13" font-weight="700" fill="#58a6ff">TSDB Hot Tier</text>
+          <text x="175" y="658" text-anchor="middle" font-size="12" fill="#8b949e">SSD &middot; 15-day retention</text>
+          <text x="175" y="671" text-anchor="middle" font-size="12" fill="#8b949e">min/max/sum/count per 1-min bucket</text>
+
+          <!-- Arrow TSDB Writer -> Sketch Store -->
+          <line x1="400" y1="572" x2="460" y2="620" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrW)" />
+
+          <!-- Sketch Store -->
+          <rect x="350" y="620" width="280" height="52" rx="6" fill="#1c2128" stroke="#f778ba" stroke-width="1.5" />
+          <text x="490" y="641" text-anchor="middle" font-size="13" font-weight="700" fill="#f778ba">Sketch Store (S3)</text>
+          <text x="490" y="658" text-anchor="middle" font-size="12" fill="#8b949e">serialized DDSketches; 15-day retention</text>
+          <text x="490" y="671" text-anchor="middle" font-size="12" fill="#8b949e">keyed by (org_id, series_id, window_start_ms)</text>
+
+          <!-- ═══ QUERY PATH ═══ -->
+
+          <!-- Query Frontend -->
+          <rect x="820" y="50" width="260" height="56" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5" />
+          <text x="950" y="73" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">Query Frontend</text>
+          <text x="950" y="92" text-anchor="middle" font-size="12" fill="#8b949e">parses query; resolves tag filters &rarr; series_ids; determines aggregation type</text>
+
+          <!-- Arrow Query Frontend -> two branches -->
+          <line x1="950" y1="106" x2="950" y2="140" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#arrB)" />
+
+          <!-- Branch split line -->
+          <line x1="820" y1="140" x2="1080" y2="140" stroke="#58a6ff" stroke-width="1" />
+          <line x1="820" y1="140" x2="820" y2="170" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#arrB)" />
+          <line x1="1080" y1="140" x2="1080" y2="170" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#arrB)" />
+
+          <!-- Branch labels -->
+          <text x="820" y="158" text-anchor="middle" font-size="11" fill="#58a6ff">avg/min/max/sum</text>
+          <text x="1080" y="158" text-anchor="middle" font-size="11" fill="#bc8cff">p50/p75/p90/p95/p99</text>
+
+          <!-- Left branch: TSDB range scan -->
+          <rect x="700" y="170" width="240" height="56" rx="6" fill="#1c2128" stroke="#39d353" stroke-width="1.5" />
+          <text x="820" y="192" text-anchor="middle" font-size="13" font-weight="700" fill="#39d353">TSDB Range Scan</text>
+          <text x="820" y="209" text-anchor="middle" font-size="12" fill="#8b949e">fetch pre-aggregated buckets</text>
+          <text x="820" y="222" text-anchor="middle" font-size="12" fill="#8b949e">merge statistics across series</text>
+
+          <!-- Right branch: Sketch Store fetch -->
+          <rect x="960" y="170" width="240" height="56" rx="6" fill="#1c2128" stroke="#f778ba" stroke-width="1.5" />
+          <text x="1080" y="192" text-anchor="middle" font-size="13" font-weight="700" fill="#f778ba">Sketch Store Fetch</text>
+          <text x="1080" y="209" text-anchor="middle" font-size="12" fill="#8b949e">fetch DDSketch blobs from S3</text>
+          <text x="1080" y="222" text-anchor="middle" font-size="12" fill="#8b949e">merge across series &amp; time buckets</text>
+
+          <!-- Arrow Sketch -> DDSketch merge -->
+          <line x1="1080" y1="226" x2="1080" y2="266" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrW)" />
+
+          <!-- DDSketch merge box -->
+          <rect x="960" y="266" width="240" height="52" rx="6" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5" />
+          <text x="1080" y="287" text-anchor="middle" font-size="13" font-weight="700" fill="#bc8cff">DDSketch Merge</text>
+          <text x="1080" y="304" text-anchor="middle" font-size="12" fill="#8b949e">quantile extraction from merged sketch</text>
+          <text x="1080" y="316" text-anchor="middle" font-size="12" fill="#8b949e">O(1) merge regardless of data volume</text>
+
+          <!-- Merge results together -->
+          <line x1="820" y1="226" x2="820" y2="380" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrW)" />
+          <line x1="1080" y1="318" x2="1080" y2="380" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrW)" />
+          <line x1="820" y1="380" x2="1080" y2="380" stroke="#30363d" stroke-width="1" />
+          <line x1="950" y1="380" x2="950" y2="414" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrW)" />
+
+          <!-- Result Cache -->
+          <rect x="820" y="414" width="260" height="56" rx="6" fill="#1c2128" stroke="#f85149" stroke-width="1.5" />
+          <text x="950" y="437" text-anchor="middle" font-size="13" font-weight="700" fill="#f85149">Result Cache (Redis)</text>
+          <text x="950" y="455" text-anchor="middle" font-size="12" fill="#8b949e">keyed by (query_hash, time_window); TTL 30s</text>
+
+          <!-- Arrow Cache -> Client -->
+          <line x1="950" y1="470" x2="950" y2="510" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrW)" />
+
+          <!-- Client -->
+          <rect x="820" y="510" width="260" height="52" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1" />
+          <text x="950" y="533" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">Client</text>
+          <text x="950" y="550" text-anchor="middle" font-size="12" fill="#8b949e">dashboard / API consumer</text>
+
+          <!-- ═══ SHARED INFRA FOOTER ═══ -->
+          <rect x="20" y="690" width="1360" height="205" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <text x="700" y="708" text-anchor="middle" font-size="13" font-weight="700" fill="#8b949e" letter-spacing="1">SHARED INFRASTRUCTURE</text>
+
+          <text x="190" y="726" text-anchor="middle" font-size="15" font-weight="700" fill="#bc8cff">Kafka</text>
+          <text x="190" y="742" text-anchor="middle" font-size="12" fill="#6b7880">pre_agg_events topic</text>
+          <text x="190" y="758" text-anchor="middle" font-size="12" fill="#6b7880">partition by (org_id, metric_name)</text>
+          <text x="190" y="774" text-anchor="middle" font-size="12" fill="#6b7880">acks=all &middot; 7-day retention &middot; replay</text>
+
+          <text x="530" y="726" text-anchor="middle" font-size="15" font-weight="700" fill="#58a6ff">TSDB Hot Tier</text>
+          <text x="530" y="742" text-anchor="middle" font-size="12" fill="#6b7880">aggregated metrics (min/max/sum/count)</text>
+          <text x="530" y="758" text-anchor="middle" font-size="12" fill="#6b7880">SSD-backed &middot; W=2 quorum &middot; 3&times; replicas</text>
+          <text x="530" y="774" text-anchor="middle" font-size="12" fill="#6b7880">range scans for dashboard queries</text>
+
+          <text x="870" y="726" text-anchor="middle" font-size="15" font-weight="700" fill="#f85149">Redis</text>
+          <text x="870" y="742" text-anchor="middle" font-size="12" fill="#6b7880">query result cache</text>
+          <text x="870" y="758" text-anchor="middle" font-size="12" fill="#6b7880">HLL cardinality counters per org</text>
+          <text x="870" y="774" text-anchor="middle" font-size="12" fill="#6b7880">cluster mode &middot; fails open if unavailable</text>
+
+          <text x="1210" y="726" text-anchor="middle" font-size="15" font-weight="700" fill="#f778ba">S3 Sketch Store</text>
+          <text x="1210" y="742" text-anchor="middle" font-size="12" fill="#6b7880">DDSketch blobs (percentile queries)</text>
+          <text x="1210" y="758" text-anchor="middle" font-size="12" fill="#6b7880">one object per (metric, org, window)</text>
+          <text x="1210" y="774" text-anchor="middle" font-size="12" fill="#6b7880">11-nines durability &middot; multi-AZ</text>
+
+          <line x1="30" y1="790" x2="1370" y2="790" stroke="#21262d" stroke-width="0.5"/>
+
+          <text x="190" y="803" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="530" y="803" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="870" y="803" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="1210" y="803" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+
+          <text x="190" y="819" text-anchor="middle" font-size="12" fill="#c9a44a">pre-agg events buffer in ingestor memory</text>
+          <text x="190" y="835" text-anchor="middle" font-size="12" fill="#c9a44a">data lost after buffer fills; replay on recovery</text>
+
+          <text x="530" y="819" text-anchor="middle" font-size="12" fill="#c9a44a">cluster continues if quorum satisfied</text>
+          <text x="530" y="835" text-anchor="middle" font-size="12" fill="#c9a44a">quorum loss &rarr; writes + reads fail for affected shards</text>
+
+          <text x="870" y="819" text-anchor="middle" font-size="12" fill="#c9a44a">all queries go direct to TSDB; cache stampede</text>
+          <text x="870" y="835" text-anchor="middle" font-size="12" fill="#c9a44a">rate limits fail open; HLL counters lost</text>
+
+          <text x="1210" y="819" text-anchor="middle" font-size="12" fill="#c9a44a">percentile queries 503 (no sketch data)</text>
+          <text x="1210" y="835" text-anchor="middle" font-size="12" fill="#c9a44a">min/max/sum queries unaffected (TSDB only)</text>
+        </svg>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- TECHNOLOGY DECISIONS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="tech">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Technology Decisions</h2>
+        <span class="time-badge">25&ndash;35 min</span>
+      </div>
+
+      <div class="card">
+        <h3>Component Decision Table</h3>
+        <table>
+          <tr>
+            <th>Component</th>
+            <th>Choice</th>
+            <th>Why</th>
+            <th>Trade-off</th>
+          </tr>
+          <tr>
+            <td><strong>Cardinality enforcement</strong></td>
+            <td>Redis hash per (org_id, metric_name)</td>
+            <td>atomic INCR for series count; bomb detection via new_series_rate check</td>
+            <td>Redis is in the ingest hot path; if Redis is slow, ingest latency increases. Shard Redis by org_id.</td>
+          </tr>
+          <tr>
+            <td><strong>Pre-aggregation state</strong></td>
+            <td>in-process per-pod hash map + Redis for cross-pod coordination</td>
+            <td>eliminates network hop for hot series (same series routed to same pod via consistent hashing)</td>
+            <td>pod crash loses up to 60s of pre-aggregation state; Kafka replay recovers the raw data for recomputation</td>
+          </tr>
+          <tr>
+            <td><strong>Percentile algorithm</strong></td>
+            <td>DDSketch (relative error guarantee, mergeable)</td>
+            <td>DDSketch provides &epsilon;-approximate quantiles with relative error &epsilon; (default 1%). Sketches are additively mergeable: DDSketch(A &cup; B) = merge(DDSketch(A), DDSketch(B)).</td>
+            <td>DDSketch size ~2 KB regardless of dataset size; fixed overhead per series per window</td>
+          </tr>
+          <tr>
+            <td><strong>Why not t-digest</strong></td>
+            <td>t-digest is more accurate near extremes (p0, p100) but is NOT commutatively mergeable in all implementations</td>
+            <td>For a distributed system where sketches are merged across shards and across time windows, DDSketch's merge commutativity is mandatory.</td>
+            <td>t-digest is better for local, single-node percentile computation</td>
+          </tr>
+          <tr>
+            <td><strong>Series index</strong></td>
+            <td>RocksDB (sharded)</td>
+            <td>LSM-tree handles 10B keys; prefix scans for inverted tag queries</td>
+            <td>RocksDB compaction must be tuned; block cache size critical for index lookup latency</td>
+          </tr>
+          <tr>
+            <td><strong>Stale series GC</strong></td>
+            <td>background worker (daily)</td>
+            <td>scans series with last_seen_ns &gt; 30 days; marks as inactive; removes from cardinality count</td>
+            <td>GC must be rate-limited; aggressive GC can spike RocksDB compaction</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- ZOOM: DDSketch -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="zoom">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Zoom: DDSketch Percentiles</h2>
+        <span class="time-badge">35&ndash;50 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Why Naive Percentiles Fail in Distributed Systems</h3>
+          <ul class="bullets">
+            <li><strong>Naive approach:</strong> sort all values and pick the Nth percentile. Requires all values in one place. At 1M data points/sec, sorting everything is O(n log n) and requires O(n) memory. Not viable.</li>
+            <li><strong>Pre-computed percentiles fail at merge time:</strong> computing p99 of two separate datasets (A: p99=90ms, B: p99=120ms) does NOT give the p99 of the combined dataset. The true combined p99 could be anywhere between 90ms and 120ms. Pre-computing per-shard then merging the percentile values is wrong.</li>
+            <li><strong>Example of why this matters:</strong> service A handles 1% of traffic with p99=500ms; service B handles 99% of traffic with p99=10ms. Naive avg-of-p99s = 255ms. True combined p99 (dominated by B's data) = ~10ms. The naive answer is off by 25&times;.</li>
+            <li><strong>The only correct solutions:</strong> (1) centralize all raw values (not scalable), or (2) use a mergeable approximate sketch.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>DDSketch: How It Works</h3>
+          <ul class="bullets">
+            <li><strong>Intuition:</strong> instead of storing exact values, bucket values into logarithmically-spaced bins. Values within the same bin are treated as equal (approximation).</li>
+            <li><strong>Bin assignment:</strong> a value v maps to bin index k = ceil(log(v) / log(1 + 2&epsilon;/(1-&epsilon;))). With &epsilon;=0.01 (1% relative error), bin width grows logarithmically: bins near 100ms cover 99ms–101ms; bins near 1000ms cover 990ms–1010ms.</li>
+            <li><strong>Merge operation:</strong> DDSketch(A &cup; B) = merge by adding bin counts. If bin k has count 5 in sketch A and count 3 in sketch B, the merged sketch has count 8 in bin k. This is commutative, associative, and exact.</li>
+            <li><strong>Quantile query:</strong> to find p99, scan bins from lowest to highest, accumulating counts until the cumulative count exceeds 0.99 &times; total_count. The bin containing the 99th percentile gives you the approximate value.</li>
+            <li><strong>Storage:</strong> ~2 KB for up to ~512 bins. Fixed size regardless of dataset size. Serializes as a compact array of (bin_index, count) pairs with delta encoding.</li>
+            <li><strong>Relative error guarantee:</strong> the true p99 value v satisfies: stored_p99 / (1+&epsilon;) &le; v &le; stored_p99 &times; (1+&epsilon;). At &epsilon;=0.01: stored_p99 is within 1% of the true value. For a 100ms true p99, the estimate is between 99ms and 101ms.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> The DDSketch merge property is what makes it usable in a distributed system. You can compute sketches on 16 separate shards, ship the 16 sketch blobs (16 &times; 2 KB = 32 KB) to a query aggregator, merge them in microseconds, and extract an accurate percentile. Compare this to the alternative: ship all raw values from all shards (at 1M data points/sec over a 5-minute window: 300M values &times; 8 bytes = 2.4 GB) just to compute one p99. The sketch approach is 75,000&times; smaller at 1% relative error. Mention this ratio explicitly. Interviewers at a monitoring company will know what DDSketch is; your job is to explain why merge commutativity matters in a distributed context.
+      </div>
+
+      <div class="grid-2">
+        <div class="tradeoff-item">
+          <h4>&epsilon;=0.01 relative error</h4>
+          <div class="chose">Chose: 1% relative error on all percentile queries.</div>
+          <div class="gave">Gave up: true p99=200ms might be reported as 198ms or 202ms. Not exact.</div>
+          <div class="when">When it matters: for SLO dashboards tracking "p99 &lt; 200ms", a 1% error means the threshold check could fire at 198ms (2ms early). Acceptable for monitoring; not acceptable for billing-accuracy SLAs. Use &epsilon;=0.001 (0.1% error) for billing.</div>
+        </div>
+        <div class="tradeoff-item">
+          <h4>One sketch per series per 1-min window</h4>
+          <div class="chose">Chose: store pre-computed sketches at 1-min resolution.</div>
+          <div class="gave">Gave up: cannot answer queries at finer resolution (&lt; 1 min) from the sketch store; must fall back to raw data.</div>
+          <div class="when">When it matters: raw data is in the TSDB hot tier (15 days). For sub-minute percentile queries, fall back to raw TSDB scan. For &gt; 1-min queries, use sketch merge.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 5: HARDEN -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="harden">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 5: Harden</h2>
+        <span class="time-badge">50&ndash;55 min</span>
+      </div>
+
+      <div class="card">
+        <h3>Failure Mode Checklist</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <span class="check-text">
+              <strong>Cardinality bomb</strong>
+              <span> — a metric suddenly emits user_id as a tag, creating 10M new series in 60 seconds. Cardinality guard detects new_series_rate &gt; 10,000/min; activates bomb mode; begins rejecting new series for that metric with a 429. Customer receives email + in-app alert. Cardinality count stops growing. Existing series continue to be written.</span>
+            </span>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <span class="check-text">
+              <strong>Pre-aggregation pod crash (60s window lost)</strong>
+              <span> — sealed buckets not yet flushed to Kafka. The raw data points were already written to Kafka (ingest Kafka topic, 24h retention). On recovery, the pre-aggregation tier replays those raw points and recomputes the affected 1-min buckets. Recovery time: proportional to replay volume; typically &lt; 5 minutes.</span>
+            </span>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <span class="check-text">
+              <strong>DDSketch overflow</strong>
+              <span> — a series emits values spanning 15 orders of magnitude (e.g., latencies from 1 nanosecond to 1 second). At &epsilon;=0.01, DDSketch needs ceil(log(10^15) / log(1.02)) &asymp; 1,750 bins. Bin count limit is typically 512. Overflow: values outside the dynamic range are clamped to the nearest bin boundary. Alert on sketch overflow events; customer may need to scale their metric or reduce dynamic range.</span>
+            </span>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <span class="check-text">
+              <strong>Series index shard failure</strong>
+              <span> — one of 16 RocksDB index shards goes down. Ingest for series on that shard is rejected (cannot resolve series_id). Replication: each shard has one replica on a different node. Failover via Raft leader election. Maximum downtime: 30 seconds. During failover, ingest for affected series is queued in Kafka (24h retention).</span>
+            </span>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <span class="check-text">
+              <strong>Stale cardinality count</strong>
+              <span> — Redis cardinality counter and series index can drift if GC runs incorrectly. Counter says 9M active series but actual index has 7M (2M stale). Customer may hit soft limit unnecessarily. Fix: nightly reconciliation job compares Redis counter to actual active series count in the index; resets counter.</span>
+            </span>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <span class="check-text">
+              <strong>Cross-org series key collision</strong>
+              <span> — two different orgs have the same series_id hash (extremely unlikely but possible). Series_id hash includes org_id as a salt. Collision probability with 128-bit hashed keys across 10B series: ~5&times;10^-20. Acceptable.</span>
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Cardinality Dashboard</h3>
+          <ul class="bullets">
+            <li>Per-org cardinality usage: displayed in real-time on the customer's account page.</li>
+            <li>Alert at 80% of soft limit: "You have used 8M of 10M series. Review metrics with high-cardinality tags."</li>
+            <li>Alert at 100% of soft limit: email notification + in-app banner.</li>
+            <li>Bomb detection fires immediately: in-app alert + email + Slack (if configured).</li>
+            <li>Internal Datadog alert: any org creating &gt; 100,000 new series in one hour; triggers a proactive customer success outreach.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Tag Value Normalization</h3>
+          <ul class="bullets">
+            <li>Common cause of cardinality explosion: tags containing timestamps, request IDs, or UUIDs as values.</li>
+            <li>Normalization: the agent SDK strips known high-cardinality patterns before emitting (configurable). Examples: UUID-like values, Unix timestamps, hex strings &gt; 16 chars.</li>
+            <li>Customers can declare "cardinality-exempt" tags (e.g., user_id is intentional). These bypass normalization but count toward the hard limit.</li>
+            <li>Automatic suggestion: if a tag value matches the pattern <code>[0-9a-f]{8}-[0-9a-f]{4}-...</code> (UUID), the ingestor logs a warning and suggests replacing with a bucketed or categorical tag.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 6: WRAP -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="wrap">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 6: Wrap</h2>
+        <span class="time-badge">55&ndash;60 min</span>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <h3>What I'd Ship First</h3>
+          <ul class="bullets">
+            <li>Per-org cardinality counter in Redis. Enforce hard limit. Reject new series above limit with a 429.</li>
+            <li>Pre-aggregation: min/max/sum/count per 1-min bucket. No DDSketch yet.</li>
+            <li>Avg query support only (sum/count). Document that percentile queries require DDSketch (future).</li>
+            <li>Monitor: new series creation rate per org per metric. Alert on rate &gt; 1,000/min.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>What I'd Add Next</h3>
+          <ul class="bullets">
+            <li>DDSketch integration in the pre-aggregation bucket. All percentile queries (p50, p75, p90, p95, p99) now use sketch merge.</li>
+            <li>Cardinality bomb detection (new_series_rate &gt; 10,000/min).</li>
+            <li>Tag value normalization in the agent SDK for UUID/timestamp patterns.</li>
+            <li>Stale series GC (30-day inactivity threshold).</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Known Risks</h3>
+          <ul class="bullets">
+            <li>DDSketch bin overflow for wide dynamic ranges (&lt; 1&micro;s to &gt; 1s in the same metric). Establish a per-metric dynamic range limit; log warnings when overflow occurs.</li>
+            <li>Reconciliation of Redis cardinality counters vs. actual index. Must run nightly; any drift causes false quota warnings.</li>
+            <li>Tag normalization in the agent SDK is opt-in per customer. Many customers will not configure it; cardinality explosions from UUID tags will still occur. The cardinality guard is the last line of defense.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> The deepest insight in this design is that the cardinality problem and the percentile accuracy problem have opposite solutions. Cardinality: reduce dimensionality (fewer unique series) by bucketing or dropping tag values. Percentiles: preserve dimensionality (keep the full distribution shape) using sketches. A system that naively pre-aggregates percentiles by averaging them loses the distribution. A system that tries to keep every unique series for accurate percentiles runs out of index space. DDSketch is the bridge: it compresses the distribution (not the dimensionality) with a provable error bound. These are different compression axes — and understanding that distinction is the Staff-level insight.
+      </div>
+    </section>
+
+  </main>
+
+</body>
+</html>

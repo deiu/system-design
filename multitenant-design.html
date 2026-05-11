@@ -1,0 +1,1530 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Multi-Tenant Isolation &amp; Sharding — Staff Engineer Reference</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --blue: #58a6ff;
+      --green: #3fb950;
+      --orange: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+      --teal: #39d353;
+      --pink: #f778ba;
+      --c-frame: #3498db;
+      --c-est: #27ae60;
+      --c-sketch: #e67e22;
+      --c-zoom: #8e44ad;
+      --c-harden: #e74c3c;
+      --c-wrap: #16a085;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Helvetica, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      display: flex;
+    }
+
+    nav {
+      width: 220px;
+      min-width: 220px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 24px 0;
+      flex-shrink: 0;
+      order: 1;
+    }
+
+    nav h2 {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 0 20px 12px;
+    }
+
+    nav a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 20px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      border-right: 3px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+    }
+
+    nav a:hover {
+      color: var(--text);
+    }
+
+    nav a.frame {
+      border-right-color: var(--c-frame);
+      color: #7fbde8;
+    }
+
+    nav a.est {
+      border-right-color: var(--c-est);
+      color: #6ec47f;
+    }
+
+    nav a.sketch {
+      border-right-color: var(--c-sketch);
+      color: #d9a05a;
+    }
+
+    nav a.zoom {
+      border-right-color: var(--c-zoom);
+      color: #b07dd4;
+    }
+
+    nav a.harden {
+      border-right-color: var(--c-harden);
+      color: #e87c75;
+    }
+
+    nav a.wrap {
+      border-right-color: var(--c-wrap);
+      color: #4dbfa9;
+    }
+
+    main {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .page-header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 32px 48px 28px;
+    }
+
+    .page-header h1 {
+      font-size: 26px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .page-header p {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .header-meta {
+      display: flex;
+      gap: 16px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid;
+    }
+
+    .badge.scale {
+      color: var(--orange);
+      border-color: #5a4010;
+      background: #1f1a0e;
+    }
+
+    .badge.type {
+      color: var(--blue);
+      border-color: #0c2a4a;
+      background: #0d1e33;
+    }
+
+    .badge.time {
+      color: var(--green);
+      border-color: #0d3318;
+      background: #0c1f12;
+    }
+
+    .badge.warn {
+      color: var(--red);
+      border-color: #3a1010;
+      background: #1a0808;
+    }
+
+    section {
+      padding: 40px 48px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    section:last-child {
+      border-bottom: none;
+    }
+
+    .phase-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .phase-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .phase-label h2 {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .phase-label .time-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 22px;
+      margin-bottom: 16px;
+    }
+
+    .card h3 {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+    }
+
+    .scope-box {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.9;
+    }
+
+    .scope-in {
+      color: var(--green);
+    }
+
+    .scope-out {
+      color: var(--red);
+    }
+
+    .scope-key {
+      color: var(--muted);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    th {
+      background: #1c2128;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      padding: 9px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 9px 14px;
+      border-bottom: 1px solid #21262d;
+      vertical-align: top;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    td code {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--pink);
+    }
+
+    .code-block {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.7;
+      overflow-x: auto;
+      margin-bottom: 16px;
+      color: #c9d1d9;
+    }
+
+    .code-block .kw {
+      color: var(--purple);
+    }
+
+    .code-block .ty {
+      color: var(--blue);
+    }
+
+    .code-block .cm {
+      color: var(--muted);
+    }
+
+    .code-block .st {
+      color: var(--green);
+    }
+
+    .code-block .nm {
+      color: var(--orange);
+    }
+
+    ul.bullets {
+      list-style: none;
+      padding: 0;
+      margin-bottom: 16px;
+    }
+
+    ul.bullets li {
+      padding: 5px 0 5px 20px;
+      position: relative;
+      color: var(--text);
+    }
+
+    ul.bullets li::before {
+      content: "▸";
+      position: absolute;
+      left: 0;
+      color: var(--muted);
+    }
+
+    .callout {
+      border-radius: 6px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      border-left: 3px solid;
+      font-size: 13px;
+    }
+
+    .callout.staff {
+      background: #1a1430;
+      border-color: var(--purple);
+      color: #cbb8f5;
+    }
+
+    .callout.warn {
+      background: #1f1a0e;
+      border-color: var(--orange);
+      color: #e8c57a;
+    }
+
+    .callout.info {
+      background: #0d1e33;
+      border-color: var(--blue);
+      color: #8ec5f5;
+    }
+
+    .callout.risk {
+      background: #1e0d0d;
+      border-color: var(--red);
+      color: #f08080;
+    }
+
+    .callout strong {
+      font-weight: 700;
+    }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      text-align: center;
+    }
+
+    .metric-card .val {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--blue);
+      margin-bottom: 4px;
+    }
+
+    .metric-card .lbl {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    .metric-card .sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .tech-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 12px 0;
+      border-bottom: 1px solid #21262d;
+    }
+
+    .tech-row:last-child {
+      border-bottom: none;
+    }
+
+    .tech-name {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--pink);
+      min-width: 150px;
+      padding-top: 1px;
+    }
+
+    .tech-use {
+      color: var(--text);
+      font-size: 13px;
+      flex: 1;
+    }
+
+    .tech-tradeoff {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .checklist {
+      list-style: none;
+      padding: 0;
+    }
+
+    .checklist li {
+      display: flex;
+      gap: 10px;
+      padding: 6px 0;
+      border-bottom: 1px solid #21262d;
+      font-size: 13px;
+    }
+
+    .checklist li:last-child {
+      border-bottom: none;
+    }
+
+    .check-icon {
+      color: var(--green);
+      font-size: 14px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .check-icon.warn {
+      color: var(--orange);
+    }
+
+    .check-text {
+      flex: 1;
+    }
+
+    .check-text strong {
+      color: var(--text);
+    }
+
+    .check-text span {
+      color: var(--muted);
+    }
+
+    .tradeoff-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+    }
+
+    .tradeoff-item h4 {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .tradeoff-item .chose {
+      color: var(--green);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .gave {
+      color: var(--orange);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .when {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .diagram-wrap {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+
+    .schema-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: #0d1117;
+      border-radius: 4px;
+      border-left: 2px solid var(--border);
+    }
+
+    .tier-row {
+      display: flex;
+      gap: 0;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .tier-cell {
+      flex: 1;
+      padding: 14px 16px;
+      border-right: 1px solid var(--border);
+    }
+
+    .tier-cell:last-child {
+      border-right: none;
+    }
+
+    .tier-cell .tier-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 6px;
+    }
+
+    .tier-cell .tier-val {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .tier-cell .tier-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .tier-hot {
+      background: #1a1206;
+    }
+
+    .tier-warm {
+      background: #0d1e14;
+    }
+
+    .tier-cold {
+      background: #0d1520;
+    }
+
+    #frame .phase-dot {
+      background: var(--c-frame);
+    }
+
+    #frame .phase-label h2 {
+      color: #7fbde8;
+    }
+
+    #est .phase-dot {
+      background: var(--c-est);
+    }
+
+    #est .phase-label h2 {
+      color: #6ec47f;
+    }
+
+    #sketch .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #sketch .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #models .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #models .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #tech .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #tech .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #zoom .phase-dot {
+      background: var(--c-zoom);
+    }
+
+    #zoom .phase-label h2 {
+      color: #b07dd4;
+    }
+
+    #harden .phase-dot {
+      background: var(--c-harden);
+    }
+
+    #harden .phase-label h2 {
+      color: #e87c75;
+    }
+
+    #wrap .phase-dot {
+      background: var(--c-wrap);
+    }
+
+    #wrap .phase-label h2 {
+      color: #4dbfa9;
+    }
+
+    @media (max-width: 900px) {
+
+      .grid-2,
+      .grid-3,
+      .metrics-row {
+        grid-template-columns: 1fr;
+      }
+
+      nav {
+        display: none;
+      }
+
+      section {
+        padding: 28px 24px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <main>
+
+    <div class="page-header">
+      <h1>Multi-Tenant Isolation &amp; Sharding</h1>
+      <p>Tenant isolation, noisy neighbor prevention, shard routing, and quota enforcement for 10,000 organizations. Staff Engineer reference.</p>
+      <div class="header-meta">
+        <span class="badge scale">Fleet scale &middot; 10k tenants</span>
+        <span class="badge type">Multi-Tenant Archetype</span>
+        <span class="badge time">60-minute interview</span>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 1: FRAME -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="frame">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 1: Frame</h2>
+        <span class="time-badge">0&ndash;5 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Clarifying Questions Asked</h3>
+          <ul class="bullets">
+            <li>How many tenants and what is their size distribution? <strong style="color:var(--blue)">10,000 organizations. Pareto distribution: top 100 orgs (1%) produce 80% of traffic. Smallest 5,000 orgs produce &lt; 1% of traffic each.</strong></li>
+            <li>What needs to be isolated? <strong style="color:var(--blue)">Data (no cross-tenant data visibility), compute (noisy neighbor prevention), storage (per-tenant quotas), and billing (accurate usage attribution).</strong></li>
+            <li>What is the isolation model: shared infrastructure or dedicated? <strong style="color:var(--blue)">Tiered: free/small orgs share infrastructure. Mid-tier orgs get resource-isolated pools. Enterprise orgs can get dedicated clusters.</strong></li>
+            <li>What does "noisy neighbor" mean in this system? <strong style="color:var(--blue)">A large tenant saturating a shared Kafka partition, a database shard, or an ingestion worker, causing latency spikes for co-located small tenants.</strong></li>
+            <li>What is the acceptable blast radius if a shard fails? <strong style="color:var(--blue)">Maximum 5% of tenants affected (no single shard should hold &gt; 5% of tenants by traffic).</strong></li>
+            <li>What guarantees are needed for data isolation? <strong style="color:var(--blue)">Hard guarantee: a query from org A cannot return data from org B under any circumstances. This must be enforced at storage and query layers, not just at the API layer.</strong></li>
+            <li>Can tenants be rebalanced across shards? <strong style="color:var(--blue)">Yes, but only during maintenance windows. Rebalancing must be non-disruptive (dual-write period).</strong></li>
+            <li>Multi-region? <strong style="color:var(--blue)">Yes. US and EU. Tenants are pinned to a region for data residency. No cross-region data.</strong></li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Problem Statement + Scope</h3>
+          <div class="scope-box">
+            <div><span class="scope-key">Problem:</span> A multi-tenant architecture for a SaaS observability platform that
+            isolates 10,000 organizations by data, compute, and storage while preventing noisy neighbors, enforcing
+            per-tenant quotas, and routing requests to the correct shard.</div>
+            <br>
+            <div><span class="scope-in">&#10003; In scope:</span><br>
+              &nbsp;&nbsp;tenant-aware shard routing (consistent hashing)<br>
+              &nbsp;&nbsp;data isolation enforcement (mandatory org_id filters)<br>
+              &nbsp;&nbsp;resource isolation (per-tenant rate limiting, dedicated pools for large tenants)<br>
+              &nbsp;&nbsp;quota enforcement (storage + ingest rate)<br>
+              &nbsp;&nbsp;tenant rebalancing (dual-write migration)
+            </div>
+            <br>
+            <div><span class="scope-out">&#10007; Out of scope:</span><br>
+              &nbsp;&nbsp;billing calculation<br>
+              &nbsp;&nbsp;authentication/authorization<br>
+              &nbsp;&nbsp;tenant onboarding workflow<br>
+              &nbsp;&nbsp;multi-region replication mechanics
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> The most important question to establish upfront is whether tenant isolation is a soft or hard requirement. Soft isolation (best-effort resource sharing) is achievable with rate limiting and fair scheduling. Hard isolation (a tenant's data is physically separate from all other tenants) requires per-tenant storage partitioning. Hard data isolation is a compliance requirement for regulated industries (healthcare, finance). Hard compute isolation is an SLA requirement for enterprise customers. Design for hard data isolation from day one — retrofitting it onto a shared-data-model is expensive and risky.
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 2: ESTIMATE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="est">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 2: Estimate</h2>
+        <span class="time-badge">5&ndash;10 min</span>
+      </div>
+
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="val">10,000</div>
+          <div class="lbl">Total Tenants</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">100</div>
+          <div class="lbl">Large Tenants</div>
+          <div class="sub">top 1%, 80% of traffic</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">200</div>
+          <div class="lbl">Shard Count Target</div>
+          <div class="sub">50 tenants/shard avg; max 500/shard</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">5%</div>
+          <div class="lbl">Rebalance Blast Radius</div>
+          <div class="sub">max tenants per shard</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Estimation Table</h3>
+        <table>
+          <tr>
+            <th>Layer</th>
+            <th>Scale</th>
+            <th>Technology</th>
+            <th>Shards / Partitions</th>
+            <th>Replicas</th>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--orange);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data in Transit</td>
+          </tr>
+          <tr>
+            <td>Tenant request routing</td>
+            <td style="color:var(--blue)">max 200 MB/s per shard</td>
+            <td><code>Router tier</code></td>
+            <td>200 shards (explicit)</td>
+            <td>n/a (stateless router)</td>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--green);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest</td>
+          </tr>
+          <tr>
+            <td>Shared data tier</td>
+            <td style="color:var(--red)">5 TB/shard &middot; 1 PB total</td>
+            <td><code>Distributed (per-system)</code></td>
+            <td>200 shards (explicit)</td>
+            <td>per-system RF</td>
+          </tr>
+          <tr>
+            <td>Tenant metadata</td>
+            <td style="color:var(--green)">10,000 rows (trivial)</td>
+            <td><code>Postgres</code></td>
+            <td>1 primary</td>
+            <td>2</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Estimation Table</h3>
+          <table>
+            <thead>
+              <tr><th>Dimension</th><th>Value</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Total tenants</td><td>10,000</td></tr>
+              <tr><td>Pareto distribution</td><td>top 100 tenants = 80% of traffic</td></tr>
+              <tr><td>Avg traffic/tenant</td><td>100 MB/s aggregate / 10,000 = 10 KB/s</td></tr>
+              <tr><td>Top tenant traffic</td><td>up to 10 GB/s (enterprise, dedicated cluster)</td></tr>
+              <tr><td>Target shard count</td><td>200 shards</td></tr>
+              <tr><td>Avg tenants/shard</td><td>50 (10,000 / 200)</td></tr>
+              <tr><td>Max tenants/shard</td><td>500 (for small tenants)</td></tr>
+              <tr><td>Max traffic/shard</td><td>200 MB/s (headroom for 2&times; peak)</td></tr>
+              <tr><td>Shard storage target</td><td>5 TB each (1 PB total / 200 shards)</td></tr>
+              <tr><td>Tenant data isolation overhead</td><td>~5% (per-tenant index entries, quota counters, routing metadata)</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h3>Architectural Consequences</h3>
+          <ul class="bullets">
+            <li>Top 100 tenants (80% of traffic) cannot be co-located on shared shards without noisy neighbor risk. Must have dedicated or isolated resource pools.</li>
+            <li>200 shards &times; 50 tenants = 10,000 tenants. Shard metadata (tenant to shard mapping) is 10,000 rows — fits easily in Postgres and is cacheable in memory everywhere.</li>
+            <li>A single shard holding 500 small tenants with max 200 MB/s total shard throughput = 400 KB/s max per small tenant. This is a hard ceiling for free-tier tenants — document it and enforce it via rate limiting.</li>
+            <li>Data isolation enforcement: every database query, every Kafka consumer, every cache lookup must be scoped to a single org_id. There is no "super-query" that spans tenants. Implementing this requires org_id to be the leading partition key in every storage system.</li>
+            <li>Tenant rebalancing: moving one tenant from shard A to shard B requires: (1) dual-write to A and B, (2) backfill B from A's data, (3) cutover reads to B, (4) stop writes to A. Each step must be automated and observable.</li>
+            <li>Sizing class: Fleet scale (10k tenants, 1 PB+ data). Tiered isolation model, dedicated clusters for large tenants, shared sharded clusters for small tenants.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <h3>Sizing Class</h3>
+        <table>
+          <thead>
+            <tr><th>Class</th><th>Tenants</th><th>Traffic Share</th><th>Isolation Tier</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Enterprise (dedicated)</td><td>~100</td><td>80%</td><td>Dedicated cluster per tenant</td></tr>
+            <tr><td>Business (isolated pool)</td><td>~500</td><td>~15%</td><td>Isolated pool, shared infra</td></tr>
+            <tr><td>Free/Pro (shared shard)</td><td>~9,400</td><td>~5%</td><td>Shared shards, rate-limited</td></tr>
+            <tr><td>Total</td><td>10,000</td><td>100%</td><td>Three infrastructure stacks</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout info">
+        <strong>Two-number method:</strong> top 100 tenants &times; 10 GB/s each = 1 TB/s aggregate for the top tier alone. That number makes shared infrastructure impossible for large tenants. Middle 4,900 tenants &times; avg 1 MB/s each = 4.9 GB/s. Bottom 5,000 tenants &times; avg 0.1 MB/s each = 500 MB/s. Total: ~1.01 TB/s. Three tiers, three infrastructure classes. The design follows the data.
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Infrastructure Reference: Capacity &amp; Throughput per Node</h3>
+        <table>
+          <tr>
+            <th>System</th>
+            <th>Node Storage</th>
+            <th>RAM per Node</th>
+            <th>Write Throughput</th>
+            <th>Read Throughput</th>
+            <th>Key Constraint</th>
+          </tr>
+          <tr>
+            <td><strong>Postgres</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>64&ndash;256 GB</td>
+            <td>1k&ndash;10k writes/sec (ACID + fsync)</td>
+            <td>10k&ndash;100k QPS (indexed)</td>
+            <td>Single writer; read scale via replicas; ~500 connections (use PgBouncer)</td>
+          </tr>
+          <tr>
+            <td><strong>Redis</strong></td>
+            <td>RAM only</td>
+            <td>32&ndash;128 GB usable</td>
+            <td>100k&ndash;500k ops/sec</td>
+            <td>500k&ndash;1M ops/sec</td>
+            <td>RAM is the hard ceiling; single-threaded command loop; Redis Cluster for horizontal scale</td>
+          </tr>
+          <tr>
+            <td><strong>Kafka</strong></td>
+            <td>1&ndash;8 TB disk</td>
+            <td>32&ndash;64 GB (page cache)</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>Partitions are the parallelism unit; max ~4k partitions/broker; throughput scales linearly with brokers</td>
+          </tr>
+          <tr>
+            <td><strong>Cassandra</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>32&ndash;64 GB</td>
+            <td>10k&ndash;100k writes/sec</td>
+            <td>5k&ndash;50k reads/sec</td>
+            <td>Optimized for writes (LSM); reads expensive if not partition-key-aligned; RF=3 typical</td>
+          </tr>
+          <tr>
+            <td><strong>TSDB</strong></td>
+            <td>1&ndash;8 TB SSD</td>
+            <td>32&ndash;128 GB</td>
+            <td>1M&ndash;10M samples/sec</td>
+            <td>100&ndash;1k queries/sec</td>
+            <td>Cardinality is the real limit; ~1 KB RAM per active series; Gorilla ~16 bytes/point</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- DATA MODELS & SCHEMAS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="models">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Data Models &amp; Schemas</h2>
+      </div>
+
+      <div class="grid-2">
+        <!-- LEFT COLUMN -->
+        <div>
+          <div class="card">
+            <h3>Tenant Record (Postgres)</h3>
+            <table>
+              <thead>
+                <tr><th>Column</th><th>Type</th><th>Notes</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>org_id</code></td><td>text</td><td>PRIMARY KEY; immutable; used as partition key in all storage systems</td></tr>
+                <tr><td><code>plan_tier</code></td><td>enum</td><td>free, pro, business, enterprise</td></tr>
+                <tr><td><code>shard_id</code></td><td>int</td><td>which shard this tenant's data lives on; set at account creation</td></tr>
+                <tr><td><code>dedicated_cluster_id</code></td><td>text</td><td>null for shared shards; set for enterprise tenants on dedicated clusters</td></tr>
+                <tr><td><code>region</code></td><td>enum</td><td>us-east-1, eu-west-1, ap-southeast-1; tenants are region-pinned</td></tr>
+                <tr><td><code>ingest_rate_limit_per_sec</code></td><td>int</td><td>current ingest rate limit (configurable per plan)</td></tr>
+                <tr><td><code>storage_quota_bytes</code></td><td>bigint</td><td>maximum total storage this tenant may consume</td></tr>
+                <tr><td><code>storage_used_bytes</code></td><td>bigint</td><td>current usage; updated by the quota accounting service every 5 min</td></tr>
+                <tr><td><code>created_at</code></td><td>timestamptz</td><td></td></tr>
+                <tr><td><code>status</code></td><td>enum</td><td>active, suspended, migrating (during shard rebalancing)</td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">The tenant record is the single source of truth for routing decisions. Every service reads this record (cached in Redis with 30s TTL) to determine which shard to route to. The shard_id is set once at tenant creation and is only changed during a planned migration.</div>
+          </div>
+
+          <div class="card">
+            <h3>Shard Record (Postgres)</h3>
+            <table>
+              <thead>
+                <tr><th>Column</th><th>Type</th><th>Notes</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>shard_id</code></td><td>int</td><td>PRIMARY KEY</td></tr>
+                <tr><td><code>region</code></td><td>enum</td><td>data-residency region of this shard</td></tr>
+                <tr><td><code>tier</code></td><td>enum</td><td>shared-small, shared-medium, dedicated</td></tr>
+                <tr><td><code>kafka_broker_set</code></td><td>text</td><td>comma-separated Kafka broker addresses for this shard</td></tr>
+                <tr><td><code>db_primary_host</code></td><td>text</td><td>primary database host for this shard</td></tr>
+                <tr><td><code>db_replica_hosts</code></td><td>text[]</td><td>read replica hosts</td></tr>
+                <tr><td><code>ingestor_pool_id</code></td><td>text</td><td>which ingestor pod pool serves this shard</td></tr>
+                <tr><td><code>max_tenants</code></td><td>int</td><td>soft capacity limit (alert at 80%)</td></tr>
+                <tr><td><code>current_tenant_count</code></td><td>int</td><td>updated by tenant registration service</td></tr>
+                <tr><td><code>max_throughput_mbs</code></td><td>int</td><td>SLA throughput for this shard</td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">Shard metadata is small (200 rows &times; ~500 bytes = 100 KB) and is cached in-process at every service that needs routing decisions. It is refreshed every 60 seconds from Postgres. In-process cache prevents the shard router from being on the critical path.</div>
+          </div>
+        </div>
+
+        <!-- RIGHT COLUMN -->
+        <div>
+          <div class="card">
+            <h3>Quota Usage Record (Redis)</h3>
+            <table>
+              <thead>
+                <tr><th>Key Pattern</th><th>Type</th><th>Notes</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>quota:ingest:{org_id}:s:{unix_second}</code></td><td>string (INCR)</td><td>2s TTL; per-second ingest rate (bytes)</td></tr>
+                <tr><td><code>quota:ingest:{org_id}:m:{unix_minute}</code></td><td>string (INCR)</td><td>90s TTL; per-minute sustained rate</td></tr>
+                <tr><td><code>quota:storage:{org_id}</code></td><td>string</td><td>no TTL; current storage bytes used; updated every 5 min by accounting job</td></tr>
+                <tr><td><code>quota:storage:{org_id}:limit</code></td><td>string</td><td>no TTL; maximum storage bytes; copied from tenant record at registration</td></tr>
+                <tr><td><code>quota:suspend:{org_id}</code></td><td>string</td><td>set when org is suspended; sentinel key; checked before processing any request</td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">The quota:suspend key is the critical fast-path check. Any service processing a request for org_id first checks if <code>EXISTS quota:suspend:{org_id}</code>. If the key exists, the request is rejected with a 403 and a message indicating the account is suspended. This check is O(1) and adds &lt; 0.1ms to every request.</div>
+          </div>
+
+          <div class="card">
+            <h3>Tenant Routing Cache Entry (Redis + in-process)</h3>
+            <table>
+              <thead>
+                <tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>org_id</code></td><td>text</td><td>lookup key</td></tr>
+                <tr><td><code>shard_id</code></td><td>int</td><td>which shard to route to</td></tr>
+                <tr><td><code>dedicated</code></td><td>bool</td><td>true if this tenant has a dedicated cluster</td></tr>
+                <tr><td><code>kafka_topic</code></td><td>text</td><td>which Kafka topic to publish to (one topic per shard)</td></tr>
+                <tr><td><code>db_write_host</code></td><td>text</td><td>primary database host for this shard</td></tr>
+                <tr><td><code>db_read_hosts</code></td><td>text[]</td><td>read replicas</td></tr>
+                <tr><td><code>ingest_limit_per_sec</code></td><td>int</td><td>per-second byte limit for rate limiting</td></tr>
+                <tr><td><code>ttl</code></td><td>int</td><td>cache TTL in seconds (default 30)</td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">The routing cache entry is everything a service needs to process a request for a tenant without hitting Postgres. It is pre-populated at tenant creation and invalidated via Redis pub/sub when a tenant migrates shards. Cache miss = Postgres lookup + cache populate.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 3: ARCHITECTURE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="sketch">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 3: Architecture</h2>
+        <span class="time-badge">10&ndash;25 min</span>
+      </div>
+
+      <div class="diagram-wrap">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1090"
+          style="width:100%;min-width:960px;font-family:system-ui,-apple-system,sans-serif;">
+          <defs>
+            <marker id="arrG" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#30363d" />
+            </marker>
+            <marker id="arrB" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#58a6ff" />
+            </marker>
+            <marker id="arrO" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#d29922" />
+            </marker>
+            <marker id="arrR" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#f85149" />
+            </marker>
+          </defs>
+          <rect width="1400" height="900" fill="#0d1117" />
+
+          <!-- Panel labels -->
+          <text x="15" y="22" font-size="13" font-weight="700" fill="#58a6ff" letter-spacing="1.5">ROUTING LAYER</text>
+          <line x1="0" y1="28" x2="420" y2="28" stroke="#0c2040" stroke-width="1" />
+          <text x="436" y="22" font-size="13" font-weight="700" fill="#d29922" letter-spacing="1.5">SHARD TIERS</text>
+          <line x1="420" y1="28" x2="980" y2="28" stroke="#2a2200" stroke-width="1" />
+          <text x="996" y="22" font-size="13" font-weight="700" fill="#f85149" letter-spacing="1.5">DATA ISOLATION ENFORCEMENT</text>
+          <line x1="980" y1="28" x2="1400" y2="28" stroke="#2a0000" stroke-width="1" />
+
+          <line x1="420" y1="0" x2="420" y2="900" stroke="#21262d" stroke-width="1" stroke-dasharray="4,4" />
+          <line x1="980" y1="0" x2="980" y2="900" stroke="#21262d" stroke-width="1" stroke-dasharray="4,4" />
+
+          <!-- ═══ ROUTING LAYER ═══ -->
+
+          <!-- API Gateway -->
+          <rect x="60" y="55" width="290" height="62" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5" />
+          <text x="205" y="78" text-anchor="middle" font-size="14" font-weight="700" fill="#58a6ff">API Gateway</text>
+          <text x="205" y="97" text-anchor="middle" font-size="12" fill="#8b949e">authenticates; extracts org_id from API key</text>
+          <text x="205" y="109" text-anchor="middle" font-size="12" fill="#8b949e">passes org_id to Shard Router</text>
+
+          <!-- Arrow API Gateway -> Shard Router -->
+          <line x1="205" y1="117" x2="205" y2="195" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Shard Router -->
+          <rect x="60" y="195" width="290" height="72" rx="6" fill="#1c2128" stroke="#d29922" stroke-width="1.5" />
+          <text x="205" y="220" text-anchor="middle" font-size="14" font-weight="700" fill="#d29922">Shard Router</text>
+          <text x="205" y="238" text-anchor="middle" font-size="12" fill="#8b949e">looks up org_id &#8594; shard_id in routing cache</text>
+          <text x="205" y="251" text-anchor="middle" font-size="12" fill="#8b949e">Redis + in-process LRU; &lt; 0.1ms overhead</text>
+          <text x="205" y="263" text-anchor="middle" font-size="12" fill="#8b949e">cache miss: Postgres lookup &lt; 1ms</text>
+
+          <!-- Routing Cache (Redis) to the right of Shard Router -->
+          <rect x="60" y="310" width="290" height="54" rx="6" fill="#1c2128" stroke="#39d353" stroke-width="1.5" />
+          <text x="205" y="333" text-anchor="middle" font-size="13" font-weight="700" fill="#39d353">Routing Cache (Redis)</text>
+          <text x="205" y="350" text-anchor="middle" font-size="12" fill="#8b949e">30s TTL; invalidated on migration via pub/sub</text>
+          <text x="205" y="362" text-anchor="middle" font-size="12" fill="#8b949e">populated from Postgres on cache miss</text>
+
+          <!-- Arrow Shard Router -> Routing Cache -->
+          <line x1="205" y1="267" x2="205" y2="310" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- Three arrows from Shard Router to three tiers -->
+          <!-- to Tier 1 (dedicated, top) -->
+          <line x1="350" y1="231" x2="450" y2="115" stroke="#f85149" stroke-width="1.5" marker-end="url(#arrR)" stroke-dasharray="5,3" />
+          <!-- to Tier 2 (isolated pool, middle) -->
+          <line x1="350" y1="237" x2="450" y2="290" stroke="#d29922" stroke-width="1.5" marker-end="url(#arrO)" stroke-dasharray="5,3" />
+          <!-- to Tier 3 (shared shards, bottom) -->
+          <line x1="350" y1="243" x2="450" y2="475" stroke="#3fb950" stroke-width="1.5" marker-end="url(#arrG)" stroke-dasharray="5,3" />
+
+          <text x="365" y="168" font-size="11" fill="#f85149">enterprise</text>
+          <text x="365" y="270" font-size="11" fill="#d29922">business</text>
+          <text x="365" y="440" font-size="11" fill="#3fb950">free/pro</text>
+
+          <!-- ═══ SHARD TIERS ═══ -->
+
+          <!-- Tier 1: Dedicated Clusters -->
+          <rect x="430" y="55" width="510" height="155" rx="6" fill="#1a0d0d" stroke="#f85149" stroke-width="1.5" />
+          <text x="685" y="78" text-anchor="middle" font-size="13" font-weight="700" fill="#f85149">Tier 1: Dedicated Clusters (Enterprise)</text>
+          <text x="685" y="97" text-anchor="middle" font-size="12" fill="#8b949e">1 Kafka cluster + 1 DB cluster per org</text>
+          <text x="685" y="112" text-anchor="middle" font-size="12" fill="#8b949e">Tenant isolation: total. Handles top 100 orgs (80% of traffic).</text>
+          <!-- Storage boxes inside Tier 1 -->
+          <rect x="445" y="126" width="140" height="36" rx="4" fill="#1c2128" stroke="#30363d" stroke-width="1" />
+          <text x="515" y="147" text-anchor="middle" font-size="12" fill="#bc8cff">Kafka (per-org topic)</text>
+          <rect x="597" y="126" width="140" height="36" rx="4" fill="#1c2128" stroke="#30363d" stroke-width="1" />
+          <text x="667" y="147" text-anchor="middle" font-size="12" fill="#58a6ff">DB (org_id partition)</text>
+          <rect x="749" y="126" width="175" height="36" rx="4" fill="#1c2128" stroke="#30363d" stroke-width="1" />
+          <text x="836" y="147" text-anchor="middle" font-size="12" fill="#39d353">Object Store (/{org_id}/)</text>
+
+          <!-- Tier 2: Isolated Pools -->
+          <rect x="430" y="228" width="510" height="155" rx="6" fill="#1a1206" stroke="#d29922" stroke-width="1.5" />
+          <text x="685" y="251" text-anchor="middle" font-size="13" font-weight="700" fill="#d29922">Tier 2: Isolated Pools (Business)</text>
+          <text x="685" y="270" text-anchor="middle" font-size="12" fill="#8b949e">Shared Kafka + DB cluster, dedicated consumer groups and table partitions per org</text>
+          <text x="685" y="285" text-anchor="middle" font-size="12" fill="#8b949e">~500 orgs. Isolation: compute-level (no data co-mingling).</text>
+          <!-- Storage boxes inside Tier 2 -->
+          <rect x="445" y="299" width="155" height="36" rx="4" fill="#1c2128" stroke="#30363d" stroke-width="1" />
+          <text x="522" y="320" text-anchor="middle" font-size="12" fill="#bc8cff">Kafka (per-org consumer group)</text>
+          <rect x="612" y="299" width="140" height="36" rx="4" fill="#1c2128" stroke="#30363d" stroke-width="1" />
+          <text x="682" y="320" text-anchor="middle" font-size="12" fill="#58a6ff">DB (org_id partition key)</text>
+          <rect x="764" y="299" width="160" height="36" rx="4" fill="#1c2128" stroke="#30363d" stroke-width="1" />
+          <text x="844" y="320" text-anchor="middle" font-size="12" fill="#39d353">Object Store (/{org_id}/)</text>
+
+          <!-- Tier 3: Shared Shards -->
+          <rect x="430" y="414" width="510" height="155" rx="6" fill="#0d1a0d" stroke="#3fb950" stroke-width="1.5" />
+          <text x="685" y="437" text-anchor="middle" font-size="13" font-weight="700" fill="#3fb950">Tier 3: Shared Shards (Free / Pro)</text>
+          <text x="685" y="456" text-anchor="middle" font-size="12" fill="#8b949e">200 shards &times; up to 500 tenants each. org_id is the partition key everywhere.</text>
+          <text x="685" y="471" text-anchor="middle" font-size="12" fill="#8b949e">Rate limiting enforced per-org. Noisy neighbor prevented via per-org rate limit.</text>
+          <!-- Storage boxes inside Tier 3 -->
+          <rect x="445" y="484" width="155" height="36" rx="4" fill="#1c2128" stroke="#30363d" stroke-width="1" />
+          <text x="522" y="505" text-anchor="middle" font-size="12" fill="#bc8cff">Kafka (per-shard topic)</text>
+          <rect x="612" y="484" width="140" height="36" rx="4" fill="#1c2128" stroke="#30363d" stroke-width="1" />
+          <text x="682" y="505" text-anchor="middle" font-size="12" fill="#58a6ff">DB (org_id partition key)</text>
+          <rect x="764" y="484" width="160" height="36" rx="4" fill="#1c2128" stroke="#30363d" stroke-width="1" />
+          <text x="844" y="505" text-anchor="middle" font-size="12" fill="#39d353">Object Store (/{org_id}/)</text>
+
+          <!-- ═══ DATA ISOLATION ENFORCEMENT ═══ -->
+
+          <!-- 1. org_id Injection -->
+          <rect x="1000" y="55" width="375" height="66" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5" />
+          <text x="1187" y="78" text-anchor="middle" font-size="13" font-weight="700" fill="#58a6ff">org_id Injection (API Gateway)</text>
+          <text x="1187" y="96" text-anchor="middle" font-size="12" fill="#8b949e">JWT claim &#8594; org_id injected as mandatory header</text>
+          <text x="1187" y="110" text-anchor="middle" font-size="12" fill="#8b949e">cannot be spoofed by client</text>
+
+          <!-- Arrow -->
+          <line x1="1187" y1="121" x2="1187" y2="170" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- 2. Kafka isolation -->
+          <rect x="1000" y="170" width="375" height="66" rx="6" fill="#1c2128" stroke="#bc8cff" stroke-width="1.5" />
+          <text x="1187" y="192" text-anchor="middle" font-size="13" font-weight="700" fill="#bc8cff">Kafka: partition key = org_id</text>
+          <text x="1187" y="210" text-anchor="middle" font-size="12" fill="#8b949e">consumer group per org (dedicated tier)</text>
+          <text x="1187" y="224" text-anchor="middle" font-size="12" fill="#8b949e">consumer group per shard (shared tier); no cross-org reads</text>
+
+          <!-- Arrow -->
+          <line x1="1187" y1="236" x2="1187" y2="285" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- 3. DB isolation -->
+          <rect x="1000" y="285" width="375" height="66" rx="6" fill="#1c2128" stroke="#58a6ff" stroke-width="1.5" />
+          <text x="1187" y="308" text-anchor="middle" font-size="13" font-weight="700" fill="#58a6ff">DB: leading partition key = org_id</text>
+          <text x="1187" y="326" text-anchor="middle" font-size="12" fill="#8b949e">every table partitioned by org_id</text>
+          <text x="1187" y="340" text-anchor="middle" font-size="12" fill="#8b949e">queries without org_id predicate rejected by query guard</text>
+
+          <!-- Arrow -->
+          <line x1="1187" y1="351" x2="1187" y2="400" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- 4. Object Store isolation -->
+          <rect x="1000" y="400" width="375" height="66" rx="6" fill="#1c2128" stroke="#39d353" stroke-width="1.5" />
+          <text x="1187" y="423" text-anchor="middle" font-size="13" font-weight="700" fill="#39d353">Object Store: path prefix = /{region}/{org_id}/</text>
+          <text x="1187" y="441" text-anchor="middle" font-size="12" fill="#8b949e">IAM policy: services can only access their own org prefix</text>
+          <text x="1187" y="455" text-anchor="middle" font-size="12" fill="#8b949e">no wildcard reads permitted</text>
+
+          <!-- Arrow -->
+          <line x1="1187" y1="466" x2="1187" y2="515" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- 5. Query Guard -->
+          <rect x="1000" y="515" width="375" height="66" rx="6" fill="#1a0d0d" stroke="#f85149" stroke-width="1.5" />
+          <text x="1187" y="538" text-anchor="middle" font-size="13" font-weight="700" fill="#f85149">Query Guard (middleware)</text>
+          <text x="1187" y="556" text-anchor="middle" font-size="12" fill="#8b949e">validates org_id in every SQL query plan before execution</text>
+          <text x="1187" y="570" text-anchor="middle" font-size="12" fill="#8b949e">blocks queries missing org_id predicate</text>
+
+          <!-- Arrow -->
+          <line x1="1187" y1="581" x2="1187" y2="630" stroke="#30363d" stroke-width="1.5" marker-end="url(#arrG)" />
+
+          <!-- 6. Audit Log -->
+          <rect x="1000" y="630" width="375" height="66" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1.5" />
+          <text x="1187" y="653" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">Audit Log</text>
+          <text x="1187" y="671" text-anchor="middle" font-size="12" fill="#8b949e">every cross-org access attempt (even blocked) is logged</text>
+          <text x="1187" y="685" text-anchor="middle" font-size="12" fill="#8b949e">alerts on &gt; 0 successful cross-org reads (Sev-1)</text>
+
+          <!-- Legend -->
+          <text x="30" y="840" font-size="12" fill="#8b949e">&#9472;&#9472; enterprise routing</text>
+          <line x1="30" y1="856" x2="90" y2="856" stroke="#f85149" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrR)" />
+          <text x="100" y="860" font-size="12" fill="#f85149">dedicated cluster</text>
+          <line x1="200" y1="856" x2="260" y2="856" stroke="#d29922" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrO)" />
+          <text x="270" y="860" font-size="12" fill="#d29922">isolated pool</text>
+          <line x1="360" y1="856" x2="420" y2="856" stroke="#3fb950" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrG)" />
+          <text x="430" y="860" font-size="12" fill="#3fb950">shared shard</text>
+
+          <!-- ═══ SHARED INFRA FOOTER ═══ -->
+          <rect x="20" y="875" width="1360" height="205" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <text x="700" y="893" text-anchor="middle" font-size="13" font-weight="700" fill="#8b949e" letter-spacing="1">SHARED INFRASTRUCTURE</text>
+
+          <text x="190" y="911" text-anchor="middle" font-size="15" font-weight="700" fill="#f85149">Redis</text>
+          <text x="190" y="927" text-anchor="middle" font-size="12" fill="#6b7880">routing cache: org_id &rarr; shard mapping</text>
+          <text x="190" y="943" text-anchor="middle" font-size="12" fill="#6b7880">TTL 60s &middot; pub/sub for config invalidation</text>
+          <text x="190" y="959" text-anchor="middle" font-size="12" fill="#6b7880">cluster mode &middot; per-region deployment</text>
+
+          <text x="530" y="911" text-anchor="middle" font-size="15" font-weight="700" fill="#bc8cff">Kafka</text>
+          <text x="530" y="927" text-anchor="middle" font-size="12" fill="#6b7880">partition key = org_id (physical isolation)</text>
+          <text x="530" y="943" text-anchor="middle" font-size="12" fill="#6b7880">per-tier topic sets &middot; acks=all</text>
+          <text x="530" y="959" text-anchor="middle" font-size="12" fill="#6b7880">7-day retention &middot; replay on worker restart</text>
+
+          <text x="870" y="911" text-anchor="middle" font-size="15" font-weight="700" fill="#3fb950">Postgres</text>
+          <text x="870" y="927" text-anchor="middle" font-size="12" fill="#6b7880">tenant configs &middot; quotas &middot; shard map</text>
+          <text x="870" y="943" text-anchor="middle" font-size="12" fill="#6b7880">ACID &middot; read replicas for high-read orgs</text>
+          <text x="870" y="959" text-anchor="middle" font-size="12" fill="#6b7880">leading partition key = org_id</text>
+
+          <text x="1210" y="911" text-anchor="middle" font-size="15" font-weight="700" fill="#39d353">S3 Object Store</text>
+          <text x="1210" y="927" text-anchor="middle" font-size="12" fill="#6b7880">path prefix: /{region}/{org_id}/</text>
+          <text x="1210" y="943" text-anchor="middle" font-size="12" fill="#6b7880">hard isolation via IAM per-prefix policies</text>
+          <text x="1210" y="959" text-anchor="middle" font-size="12" fill="#6b7880">11-nines durability &middot; multi-AZ HA</text>
+
+          <line x1="30" y1="975" x2="1370" y2="975" stroke="#21262d" stroke-width="0.5"/>
+
+          <text x="190" y="988" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="530" y="988" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="870" y="988" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+          <text x="1210" y="988" text-anchor="middle" font-size="11" font-style="italic" fill="#556068">if down:</text>
+
+          <text x="190" y="1004" text-anchor="middle" font-size="12" fill="#c9a44a">routing fails; requests hit Postgres for shard lookup</text>
+          <text x="190" y="1020" text-anchor="middle" font-size="12" fill="#c9a44a">Postgres load spikes; config invalidation stops</text>
+
+          <text x="530" y="1004" text-anchor="middle" font-size="12" fill="#c9a44a">event stream pauses; producers backpressure</text>
+          <text x="530" y="1020" text-anchor="middle" font-size="12" fill="#c9a44a">replay from 7-day retained topic on recovery</text>
+
+          <text x="870" y="1004" text-anchor="middle" font-size="12" fill="#c9a44a">new tenant creation blocks; provisioning fails</text>
+          <text x="870" y="1020" text-anchor="middle" font-size="12" fill="#c9a44a">existing tenants use cached routing; ingest ok</text>
+
+          <text x="1210" y="1004" text-anchor="middle" font-size="12" fill="#c9a44a">object reads/writes 503; no built-in fallback</text>
+          <text x="1210" y="1020" text-anchor="middle" font-size="12" fill="#c9a44a">S3 is multi-AZ HA; full-region outage uncommon</text>
+
+        </svg>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- TECHNOLOGY DECISIONS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="tech">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Technology Decisions</h2>
+        <span class="time-badge">25&ndash;35 min</span>
+      </div>
+
+      <div class="card">
+        <table>
+          <thead>
+            <tr><th>Component</th><th>Choice</th><th>Why</th><th>Trade-off</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Shard routing</strong></td>
+              <td>in-process LRU cache + Redis</td>
+              <td>&lt; 0.1ms overhead per request; cache miss &lt; 1ms (Redis); routing metadata is small (10,000 entries &times; 200 bytes = 2 MB)</td>
+              <td>cache invalidation on tenant migration must be fast; use Redis pub/sub to invalidate within 1s</td>
+            </tr>
+            <tr>
+              <td><strong>Tenant-to-shard mapping</strong></td>
+              <td>directory-based (explicit Postgres table)</td>
+              <td>predictable; easy to inspect; supports planned migrations</td>
+              <td>requires lookup on cache miss; consistent hashing cannot be used because tenant traffic is Pareto-distributed (consistent hashing assumes uniform distribution)</td>
+            </tr>
+            <tr>
+              <td><strong>Why not consistent hashing for tenants</strong></td>
+              <td>consistent hashing works when all nodes receive proportional load. But the top 100 tenants generate 80% of traffic. If they land on random shards, they will overwhelm 80% of shards. Directory-based routing allows explicit placement: put large tenants on dedicated clusters, small tenants on shared shards.</td>
+              <td>explicit control over tenant placement</td>
+              <td>consistent hashing is appropriate for data sharding within a tenant (e.g., sharding a tenant's time-series data by metric_name), not for tenant-to-shard assignment</td>
+            </tr>
+            <tr>
+              <td><strong>Noisy neighbor prevention</strong></td>
+              <td>per-org Kafka consumer groups + per-org rate limiting</td>
+              <td>a slow consumer for org A does not affect consumer group for org B; rate limiting caps per-org ingest</td>
+              <td>consumer group proliferation at scale: 10,000 orgs &times; multiple topics = 50,000+ consumer groups; use shared consumer groups with per-partition assignment for small tenants</td>
+            </tr>
+            <tr>
+              <td><strong>Data isolation enforcement</strong></td>
+              <td>org_id as leading partition key in all tables + query guard middleware</td>
+              <td>defense in depth; even if application logic has a bug, the DB partition key prevents cross-tenant scans</td>
+              <td>performance cost: queries that don't use the org_id partition key cause full table scans; must audit all queries</td>
+            </tr>
+            <tr>
+              <td><strong>Tenant migration</strong></td>
+              <td>dual-write + backfill + atomic cutover</td>
+              <td>zero-downtime migration; can be aborted at any phase</td>
+              <td>complex to operate; requires migration service + monitoring; tenant is in <code>migrating</code> status during the process</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- ZOOM: TENANT MIGRATION -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="zoom">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Zoom: Tenant Migration &amp; Shard Rebalancing</h2>
+        <span class="time-badge">35&ndash;50 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Why Migration Is Necessary</h3>
+          <ul class="bullets">
+            <li><strong>Shard imbalance over time:</strong> a free-tier tenant grows to enterprise scale. Their shard now has 1 tenant generating 80% of the shard's traffic, starving co-located small tenants.</li>
+            <li><strong>Capacity planning:</strong> a new region opens. Existing tenants with EU data residency requirements must migrate from the US region.</li>
+            <li><strong>Infrastructure upgrade:</strong> migrate from a shared shard to a dedicated cluster as part of a contract upgrade.</li>
+            <li><strong>Hot shard:</strong> one shard has accumulated too many mid-size tenants. Rebalancing requires moving some tenants to less-loaded shards.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Four-Phase Migration Protocol</h3>
+          <ul class="bullets">
+            <li><strong>Phase 1 — Prepare:</strong> mark tenant status as <code>migrating</code> in Postgres. Routing cache TTL reduced to 5s for this tenant. Both source shard (A) and destination shard (B) are prepared (B creates the tenant's tables, topics, and quotas).</li>
+            <li><strong>Phase 2 — Dual-write:</strong> the Shard Router sends writes for this tenant to both shards A and B. Reads still go to shard A (it has complete data). This phase runs for 15 minutes or until B has caught up.</li>
+            <li><strong>Phase 3 — Backfill:</strong> a backfill job copies historical data from A to B (for the data within retention window). Backfill is rate-limited to avoid impacting shard A's performance. Progress tracked in a <code>migration_jobs</code> Postgres table.</li>
+            <li><strong>Phase 4 — Cutover:</strong> once backfill is complete and B's lag is &lt; 1 second, the routing record is atomically updated to point to B. Reads switch to B. Writes-only to B (stop writing to A). Routing cache invalidated via pub/sub. After 24 hours with no issues, A's data for this tenant is GC'd.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal — the backfill question:</strong> Interviewers will probe Phase 3: "What if backfill is slow and the tenant keeps writing new data during the migration?" The answer is that dual-write means new data is already on B during Phase 3. Backfill only needs to cover data written before Phase 2 started. The backfill cutoff is the timestamp when dual-write began. As long as backfill completes before Phase 2 data expires (retention window), B always has complete data. This is a bounded problem — the backfill window is fixed (retention period), not unbounded. Mention this explicitly.
+      </div>
+
+      <div class="grid-2">
+        <div class="tradeoff-item">
+          <h4>Isolation tier selection</h4>
+          <div class="chose"><strong>Chose:</strong> Enterprise: dedicated. Business: isolated pools. Free/Pro: shared shards.</div>
+          <div class="gave"><strong>Gave up:</strong> Three infrastructure stacks to maintain; higher operational complexity.</div>
+          <div class="when">The cost of dedicated infrastructure for small tenants (&lt; $50/month plan) is prohibitive. Tiered isolation matches infrastructure cost to customer revenue.</div>
+        </div>
+        <div class="tradeoff-item">
+          <h4>Dual-write migration over consistent hashing re-shard</h4>
+          <div class="chose"><strong>Chose:</strong> Explicit dual-write migration per tenant.</div>
+          <div class="gave"><strong>Gave up:</strong> Migration takes 15–60 minutes; requires a migration service; tenant is in a special state during migration.</div>
+          <div class="when">Consistent hashing re-shard would require moving 1/N of all tenants simultaneously (too risky). Per-tenant migration is surgical, observable, and abortable.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 5: HARDEN -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="harden">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 5: Harden</h2>
+        <span class="time-badge">50&ndash;55 min</span>
+      </div>
+
+      <div class="card">
+        <h3>Failure Mode Checklist</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Cross-tenant data leak</strong>
+              <span> — a bug in the application layer omits the org_id predicate in a database query, returning data from multiple tenants. Mitigated by the Query Guard middleware: every SQL query is parsed before execution; any query missing an org_id predicate on a partitioned table is blocked. Audit log records the attempt. Alert on &gt; 0 blocked queries.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Noisy neighbor in shared shard</strong>
+              <span> — one tenant spikes to 10&times; their rate limit, saturating the shared Kafka partition for their shard. Mitigated: per-org rate limiter at the Ingestor layer rejects excess traffic with a 429 before it reaches Kafka. Shard-level monitoring alerts on per-org traffic exceeding 80% of shard capacity.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <div class="check-text">
+              <strong>Shard routing cache stale during migration</strong>
+              <span> — tenant is migrating from shard A to B. A service with a stale routing cache still sends writes to A after the cutover. Mitigated: routing cache TTL is reduced to 5s during migration; pub/sub invalidation fires on cutover. Maximum stale writes: 5 seconds &times; ingest rate. These are handled by the dual-write overlap and backfill.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Quota overage</strong>
+              <span> — tenant writes 150% of their storage quota. Storage quota check is done at ingest time (Redis counter). Writes above the limit are rejected with a 429. Counter is updated every 5 minutes by the accounting job; up to 5 minutes of over-write is possible (bounded by the accounting interval).</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <div class="check-text">
+              <strong>Shard failure</strong>
+              <span> — the Kafka broker or database primary for a shard fails. Affects all tenants on that shard (up to 500 small tenants, or 1 large tenant if dedicated). Mitigated: Kafka has 3 replicas per partition; broker failure is non-disruptive. Database uses primary-replica with automatic failover (&lt; 30 seconds). Alerting SLO: 99.9% of tenants unaffected in any 1-hour window.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Tenant onboarding spike</strong>
+              <span> — 100 new tenants created in one hour. Each requires: Postgres entry, Redis quota keys, Kafka topic (if dedicated tier), DB table partition creation. Onboarding service handles these sequentially per tenant; bulk creation is rate-limited to 10 tenants/minute to avoid overwhelming the shard metadata system.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <div class="check-text">
+              <strong>Large tenant migration during incident</strong>
+              <span> — a tenant migration is in progress when a shard failure occurs. The migration is automatically paused (tenant status set to <code>migration_paused</code>). The tenant's data is still readable and writable from shard A (the source). Migration resumes automatically when the shard recovers.</span>
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Shard Capacity Management</h3>
+          <ul class="bullets">
+            <li>Alert: any shard at &gt; 70% of <code>max_throughput_mbs</code> for &gt; 10 consecutive minutes.</li>
+            <li>Alert: any shard at &gt; 80% of <code>max_tenant_count</code>.</li>
+            <li>Automated response: when a shard hits 80% capacity, the shard router stops placing new tenants on that shard (marks it as <code>full</code> in the shard registry). New tenants are placed on under-loaded shards.</li>
+            <li>Capacity headroom requirement: every shard must sustain a 3&times; burst above its average load. Provision accordingly.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Isolation Audit</h3>
+          <ul class="bullets">
+            <li>Daily automated test: synthetic "canary" tenant is created in each shard. The canary writes known data. An isolation checker attempts to read the canary's data from a different tenant's session. Any successful cross-read triggers a Sev-1 incident.</li>
+            <li>Quarterly penetration test: external security firm tests data isolation boundaries.</li>
+            <li>Query guard exception log: any query that bypasses the guard (via an explicit allowlist) is logged and reviewed weekly.</li>
+            <li>Cross-region data residency check: EU-pinned tenants must never have data written to US shards. Verified by a nightly scan of S3 object paths.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 6: WRAP -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="wrap">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 6: Wrap</h2>
+        <span class="time-badge">55&ndash;60 min</span>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <h3>What I'd Ship First</h3>
+          <ul class="bullets">
+            <li>Directory-based shard routing with Postgres + in-process cache. All tenants on shared shards (no dedicated clusters yet).</li>
+            <li>org_id as leading partition key in all tables. No query guard middleware yet (add in phase 2).</li>
+            <li>Per-org rate limiter at ingest (Redis INCR). Storage quota: log-only, no enforcement yet.</li>
+            <li>Monitoring: per-shard throughput, per-org ingest rate.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>What I'd Add Next</h3>
+          <ul class="bullets">
+            <li>Query guard middleware on all database queries.</li>
+            <li>Dedicated Kafka consumer groups per org for top-100 tenants (detected by traffic volume).</li>
+            <li>Storage quota enforcement (reject writes above hard limit).</li>
+            <li>Tenant migration tooling (dual-write + backfill + cutover).</li>
+            <li>Dedicated cluster provisioning for enterprise contracts.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Known Risks</h3>
+          <ul class="bullets">
+            <li>Pareto traffic distribution means the top 100 tenants will saturate shared shards long before the system reaches 10,000 tenants. Must implement dedicated cluster routing early.</li>
+            <li>Query guard middleware adds 1–2ms latency per query for SQL parsing. Profile before enabling on all queries; consider sampling for low-risk internal queries.</li>
+            <li>Tenant migration is the most complex operational procedure. Requires extensive runbooks and chaos testing before use in production.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Closing staff signal:</strong> The hardest multi-tenancy problem is not isolation — it is the Pareto distribution of tenant traffic. A system designed for uniform tenant load will be broken by the top 1% of tenants from day one. The three-tier isolation model (dedicated / isolated pool / shared shard) is not an abstraction decision — it is a consequence of the traffic math. If you design for uniform load, the top 100 tenants will own 80% of your infrastructure and impact the other 9,900 tenants. Mention this explicitly: "I sized three tiers because the traffic is Pareto distributed, not because I wanted three tiers."
+      </div>
+    </section>
+
+  </main>
+
+  <nav>
+    <h2>Multi-Tenancy</h2>
+    <a href="#frame" class="frame">&#x25B8; Frame</a>
+    <a href="#est" class="est">&#x25B8; Estimate</a>
+    <a href="#models" class="sketch">&#x25B8; Data Models</a>
+    <a href="#sketch" class="sketch">&#x25B8; Architecture</a>
+    <a href="#tech" class="sketch">&#x25B8; Technology</a>
+    <a href="#zoom" class="zoom">&#x25B8; Zoom: Migration</a>
+    <a href="#harden" class="harden">&#x25B8; Harden</a>
+    <a href="#wrap" class="wrap">&#x25B8; Wrap</a>
+  </nav>
+
+</body>
+
+</html>

@@ -1,0 +1,1500 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard Query Layer Design — Staff Engineer Reference</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --blue: #58a6ff;
+      --green: #3fb950;
+      --orange: #d29922;
+      --red: #f85149;
+      --purple: #bc8cff;
+      --teal: #39d353;
+      --pink: #f778ba;
+      --c-frame: #3498db;
+      --c-est: #27ae60;
+      --c-sketch: #e67e22;
+      --c-zoom: #8e44ad;
+      --c-harden: #e74c3c;
+      --c-wrap: #16a085;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Helvetica, sans-serif;
+      font-size: 14px;
+      line-height: 1.6;
+      display: flex;
+    }
+
+    nav {
+      width: 220px;
+      min-width: 220px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 24px 0;
+      flex-shrink: 0;
+      order: 1;
+    }
+
+    nav h2 {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 0 20px 12px;
+    }
+
+    nav a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 20px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      border-right: 3px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+    }
+
+    nav a:hover {
+      color: var(--text);
+    }
+
+    nav a.frame {
+      border-right-color: var(--c-frame);
+      color: #7fbde8;
+    }
+
+    nav a.est {
+      border-right-color: var(--c-est);
+      color: #6ec47f;
+    }
+
+    nav a.sketch {
+      border-right-color: var(--c-sketch);
+      color: #d9a05a;
+    }
+
+    nav a.zoom {
+      border-right-color: var(--c-zoom);
+      color: #b07dd4;
+    }
+
+    nav a.harden {
+      border-right-color: var(--c-harden);
+      color: #e87c75;
+    }
+
+    nav a.wrap {
+      border-right-color: var(--c-wrap);
+      color: #4dbfa9;
+    }
+
+    main {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .page-header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 32px 48px 28px;
+    }
+
+    .page-header h1 {
+      font-size: 26px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .page-header p {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .header-meta {
+      display: flex;
+      gap: 16px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid;
+    }
+
+    .badge.scale {
+      color: var(--orange);
+      border-color: #5a4010;
+      background: #1f1a0e;
+    }
+
+    .badge.type {
+      color: var(--blue);
+      border-color: #0c2a4a;
+      background: #0d1e33;
+    }
+
+    .badge.time {
+      color: var(--green);
+      border-color: #0d3318;
+      background: #0c1f12;
+    }
+
+    .badge.warn {
+      color: var(--red);
+      border-color: #3a1010;
+      background: #1a0808;
+    }
+
+    section {
+      padding: 40px 48px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    section:last-child {
+      border-bottom: none;
+    }
+
+    .phase-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .phase-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .phase-label h2 {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .phase-label .time-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 22px;
+      margin-bottom: 16px;
+    }
+
+    .card h3 {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+    }
+
+    .scope-box {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.9;
+    }
+
+    .scope-in {
+      color: var(--green);
+    }
+
+    .scope-out {
+      color: var(--red);
+    }
+
+    .scope-key {
+      color: var(--muted);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    th {
+      background: #1c2128;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      padding: 9px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 9px 14px;
+      border-bottom: 1px solid #21262d;
+      vertical-align: top;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    td code {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--pink);
+    }
+
+    .code-block {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.7;
+      overflow-x: auto;
+      margin-bottom: 16px;
+      color: #c9d1d9;
+    }
+
+    .code-block .kw {
+      color: var(--purple);
+    }
+
+    .code-block .ty {
+      color: var(--blue);
+    }
+
+    .code-block .cm {
+      color: var(--muted);
+    }
+
+    .code-block .st {
+      color: var(--green);
+    }
+
+    .code-block .nm {
+      color: var(--orange);
+    }
+
+    ul.bullets {
+      list-style: none;
+      padding: 0;
+      margin-bottom: 16px;
+    }
+
+    ul.bullets li {
+      padding: 5px 0 5px 20px;
+      position: relative;
+      color: var(--text);
+    }
+
+    ul.bullets li::before {
+      content: "▸";
+      position: absolute;
+      left: 0;
+      color: var(--muted);
+    }
+
+    .callout {
+      border-radius: 6px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      border-left: 3px solid;
+      font-size: 13px;
+    }
+
+    .callout.staff {
+      background: #1a1430;
+      border-color: var(--purple);
+      color: #cbb8f5;
+    }
+
+    .callout.warn {
+      background: #1f1a0e;
+      border-color: var(--orange);
+      color: #e8c57a;
+    }
+
+    .callout.info {
+      background: #0d1e33;
+      border-color: var(--blue);
+      color: #8ec5f5;
+    }
+
+    .callout.risk {
+      background: #1e0d0d;
+      border-color: var(--red);
+      color: #f08080;
+    }
+
+    .callout strong {
+      font-weight: 700;
+    }
+
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      text-align: center;
+    }
+
+    .metric-card .val {
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--blue);
+      margin-bottom: 4px;
+    }
+
+    .metric-card .lbl {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    .metric-card .sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .tech-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 12px 0;
+      border-bottom: 1px solid #21262d;
+    }
+
+    .tech-row:last-child {
+      border-bottom: none;
+    }
+
+    .tech-name {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--pink);
+      min-width: 150px;
+      padding-top: 1px;
+    }
+
+    .tech-use {
+      color: var(--text);
+      font-size: 13px;
+      flex: 1;
+    }
+
+    .tech-tradeoff {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .checklist {
+      list-style: none;
+      padding: 0;
+    }
+
+    .checklist li {
+      display: flex;
+      gap: 10px;
+      padding: 6px 0;
+      border-bottom: 1px solid #21262d;
+      font-size: 13px;
+    }
+
+    .checklist li:last-child {
+      border-bottom: none;
+    }
+
+    .check-icon {
+      color: var(--green);
+      font-size: 14px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .check-icon.warn {
+      color: var(--orange);
+    }
+
+    .check-text {
+      flex: 1;
+    }
+
+    .check-text strong {
+      color: var(--text);
+    }
+
+    .check-text span {
+      color: var(--muted);
+    }
+
+    .tradeoff-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+    }
+
+    .tradeoff-item h4 {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .tradeoff-item .chose {
+      color: var(--green);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .gave {
+      color: var(--orange);
+      font-size: 13px;
+    }
+
+    .tradeoff-item .when {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .diagram-wrap {
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+
+    .schema-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: #0d1117;
+      border-radius: 4px;
+      border-left: 2px solid var(--border);
+    }
+
+    .tier-row {
+      display: flex;
+      gap: 0;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .tier-cell {
+      flex: 1;
+      padding: 14px 16px;
+      border-right: 1px solid var(--border);
+    }
+
+    .tier-cell:last-child {
+      border-right: none;
+    }
+
+    .tier-cell .tier-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-bottom: 6px;
+    }
+
+    .tier-cell .tier-val {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .tier-cell .tier-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .tier-hot {
+      background: #1a1206;
+    }
+
+    .tier-warm {
+      background: #0d1e14;
+    }
+
+    .tier-cold {
+      background: #0d1520;
+    }
+
+    #frame .phase-dot {
+      background: var(--c-frame);
+    }
+
+    #frame .phase-label h2 {
+      color: #7fbde8;
+    }
+
+    #est .phase-dot {
+      background: var(--c-est);
+    }
+
+    #est .phase-label h2 {
+      color: #6ec47f;
+    }
+
+    #sketch .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #sketch .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #models .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #models .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #tech .phase-dot {
+      background: var(--c-sketch);
+    }
+
+    #tech .phase-label h2 {
+      color: #d9a05a;
+    }
+
+    #zoom .phase-dot {
+      background: var(--c-zoom);
+    }
+
+    #zoom .phase-label h2 {
+      color: #b07dd4;
+    }
+
+    #harden .phase-dot {
+      background: var(--c-harden);
+    }
+
+    #harden .phase-label h2 {
+      color: #e87c75;
+    }
+
+    #wrap .phase-dot {
+      background: var(--c-wrap);
+    }
+
+    #wrap .phase-label h2 {
+      color: #4dbfa9;
+    }
+
+    @media (max-width: 900px) {
+
+      .grid-2,
+      .grid-3,
+      .metrics-row {
+        grid-template-columns: 1fr;
+      }
+
+      nav {
+        display: none;
+      }
+
+      section {
+        padding: 28px 24px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+  <nav>
+    <h2>Dashboard Query</h2>
+    <a href="#frame" class="frame">Frame</a>
+    <a href="#est" class="est">Estimate</a>
+    <a href="#models" class="sketch">Data Models</a>
+    <a href="#sketch" class="sketch">Architecture</a>
+    <a href="#tech" class="sketch">Tech Decisions</a>
+    <a href="#zoom" class="zoom">Cache Key Zoom</a>
+    <a href="#harden" class="harden">Harden</a>
+    <a href="#wrap" class="wrap">Wrap</a>
+  </nav>
+
+  <main>
+
+    <div class="page-header">
+      <h1>Dashboard Query Layer Design</h1>
+      <p>Sub-second dashboard rendering, query fan-out, result caching, and priority scheduling for 1 million active dashboards. Staff Engineer reference.</p>
+      <div class="header-meta">
+        <span class="badge scale">Distributed &middot; 10k concurrent users</span>
+        <span class="badge type">Query Layer Archetype</span>
+        <span class="badge time">60-minute interview</span>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 1: FRAME -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="frame">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 1: Frame</h2>
+        <span class="time-badge">0&ndash;5 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Clarifying Questions Asked</h3>
+          <ul class="bullets">
+            <li>What is the primary workload: real-time dashboards or historical analytics? <strong style="color:var(--blue)">Both. Real-time: last 1&ndash;4 hours, auto-refresh every 30 seconds. Historical: up to 5 years, user-triggered, no auto-refresh.</strong></li>
+            <li>What is the query volume? <strong style="color:var(--blue)">10,000 concurrent users; each dashboard refreshes every 30 seconds with 10&ndash;20 widget queries = ~3,000&ndash;6,000 queries/sec.</strong></li>
+            <li>What is the latency target? <strong style="color:var(--blue)">p99 dashboard render time (all widgets loaded): &lt; 2 seconds. Real-time single-widget query (last 1 hour): &lt; 500ms.</strong></li>
+            <li>What data sources are queried? <strong style="color:var(--blue)">Metrics (TSDB), logs (inverted index + S3), traces (Cassandra). Each widget may query one or more sources.</strong></li>
+            <li>What are template variables? <strong style="color:var(--blue)">Dashboard-level variables that filter all widgets simultaneously. Example: a <code>$host</code> variable that applies a <code>host:{selected_value}</code> tag filter to every metric query on the dashboard.</strong></li>
+            <li>Can queries be approximate? <strong style="color:var(--blue)">For historical ranges (&gt; 24 hours), yes: use pre-aggregated rollups (1-min, 1-hour resolution). For real-time (last 15 min), exact data required.</strong></li>
+            <li>Caching requirements? <strong style="color:var(--blue)">Identical queries from different users should hit cache. Cache must be per-org (no cross-tenant cache pollution). Cache invalidation: time-window-based (TTL), not event-based.</strong></li>
+            <li>Priority scheduling? <strong style="color:var(--blue)">Yes. Auto-refresh queries from active dashboards have lower priority than manual user-triggered queries. Background recompute has lowest priority.</strong></li>
+          </ul>
+        </div>
+
+        <div>
+          <div class="card">
+            <h3>Problem Statement + Scope</h3>
+            <div class="scope-box">
+              <div><span class="scope-key">Problem:    </span>A dashboard query layer that serves 3,000&ndash;6,000 queries/sec across multiple backend data sources with &lt; 2-second p99 dashboard render time, using result caching, query fan-out, and priority scheduling.</div>
+              <div style="margin-top:10px"><span class="scope-in">IN SCOPE</span></div>
+              <div><span class="scope-key">+</span> Query parsing and planning</div>
+              <div><span class="scope-key">+</span> Fan-out to TSDB / log / trace backends</div>
+              <div><span class="scope-key">+</span> Result caching (Redis)</div>
+              <div><span class="scope-key">+</span> Query deduplication</div>
+              <div><span class="scope-key">+</span> Template variable resolution</div>
+              <div><span class="scope-key">+</span> Priority scheduling (real-time &gt; manual &gt; background)</div>
+              <div><span class="scope-key">+</span> Response merging</div>
+              <div style="margin-top:10px"><span class="scope-out">OUT OF SCOPE</span></div>
+              <div><span class="scope-key">-</span> Dashboard layout rendering (frontend)</div>
+              <div><span class="scope-key">-</span> Alerting queries (separate evaluation pipeline)</div>
+              <div><span class="scope-key">-</span> Raw data ingestion</div>
+              <div><span class="scope-key">-</span> User authentication</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> Ask about the query amplification factor early. A single dashboard refresh = 10&ndash;20 widget queries. At 10,000 concurrent users each refreshing every 30 seconds: 10,000 / 30 &times; 15 avg widgets = 5,000 queries/sec. If 20% of those queries are identical (same template variable value, same time range), that is 1,000 cache-able queries/sec. The cache hit rate is the most important metric in this system. A 50% cache hit rate halves the load on the TSDB. An 80% cache hit rate reduces TSDB load by 5&times;. Before designing the cache, estimate the expected hit rate for real workloads.
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 2: ESTIMATE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="est">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 2: Estimate</h2>
+        <span class="time-badge">5&ndash;10 min</span>
+      </div>
+
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="val">~5,000</div>
+          <div class="lbl">Dashboard queries/sec</div>
+          <div class="sub">10k users / 30s refresh &times; 15 widgets</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">~15,000</div>
+          <div class="lbl">Peak queries/sec</div>
+          <div class="sub">3&times; during incident war-room</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">60&ndash;80%</div>
+          <div class="lbl">Expected cache hit rate</div>
+          <div class="sub">Identical queries from multiple users viewing same dashboard</div>
+        </div>
+        <div class="metric-card">
+          <div class="val">1,000&ndash;2,000</div>
+          <div class="lbl">Backend queries/sec (post-cache)</div>
+          <div class="sub">20&ndash;40% of queries reach TSDB/log/trace</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Estimation Table</h3>
+        <table>
+          <tr>
+            <th>Layer</th>
+            <th>Scale</th>
+            <th>Technology</th>
+            <th>Shards / Partitions</th>
+            <th>Replicas</th>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--orange);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data in Transit</td>
+          </tr>
+          <tr>
+            <td>Query frontend layer</td>
+            <td style="color:var(--blue)">5,000&ndash;15,000 queries/sec</td>
+            <td><code>Stateless pods</code></td>
+            <td>50 pods (explicit)</td>
+            <td>n/a (stateless)</td>
+          </tr>
+          <tr>
+            <td colspan="5" style="background:#1c2128;color:var(--green);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.8px;padding:8px 14px">Data at Rest</td>
+          </tr>
+          <tr>
+            <td>Query result cache</td>
+            <td style="color:var(--green)">3 GB (300k entries &times; 10 KB)</td>
+            <td><code>Redis</code></td>
+            <td>1 node (3 GB fits in single node)</td>
+            <td>2</td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="card" style="margin-bottom:16px">
+            <h3>Estimation Table</h3>
+            <table>
+              <thead>
+                <tr><th>Parameter</th><th>Value</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Concurrent users</td><td>10,000</td></tr>
+                <tr><td>Avg dashboard refresh interval</td><td>30 seconds</td></tr>
+                <tr><td>Avg widgets per dashboard</td><td>15</td></tr>
+                <tr><td>Dashboard queries/sec (avg)</td><td>5,000</td></tr>
+                <tr><td>Dashboard queries/sec (peak)</td><td>15,000 (incident spike)</td></tr>
+                <tr><td>Avg query result size</td><td>10 KB (time series with 100 data points at 100 bytes/point)</td></tr>
+                <tr><td>Cache entry size</td><td>~10 KB per query result</td></tr>
+                <tr><td>Active cache entries (60s window)</td><td>5,000 queries/s &times; 60s = 300,000 entries</td></tr>
+                <tr><td>Cache memory</td><td>300,000 &times; 10 KB = 3 GB (fits in Redis easily)</td></tr>
+                <tr><td>Backend fan-out</td><td>avg 1.5 backend calls per widget query (some queries need both metric + log)</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="card" style="margin-bottom:16px">
+            <h3>Sizing Class</h3>
+            <table>
+              <thead>
+                <tr><th>Dimension</th><th>Value</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Query rate</td><td>5,000&ndash;15,000 queries/sec</td></tr>
+                <tr><td>Data sources</td><td>TB-scale (TSDB, log index, trace store)</td></tr>
+                <tr><td>Query layer topology</td><td>Stateless query frontend pods (horizontally scalable)</td></tr>
+                <tr><td>Cache tier</td><td>Redis cluster, ~3 GB active working set</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Architectural Consequences</h3>
+          <ul class="bullets">
+            <li>5,000 queries/sec at 10 KB average result = 50 MB/sec of query result data. Query result serialization CPU is non-trivial; use binary formats (protobuf or MessagePack) not JSON for large results.</li>
+            <li>3 GB cache with 60s TTL: entirely fits in a single Redis node (32 GB typical). Use consistent hashing for Redis cluster sharding to allow horizontal scale.</li>
+            <li>Peak 15,000 queries/sec: the query layer must be stateless and horizontally scalable. With 50 query frontend pods at 300 queries/sec each, peak is manageable.</li>
+            <li>Cache key design: <code>hash(org_id, query_expression, time_range_bucket, resolution)</code>. <code>time_range_bucket</code> must align to a fixed grid (e.g., round start_time to nearest 30 seconds) so queries from different users with slightly different start times share the same cache entry.</li>
+            <li>Query deduplication: if 100 users are all watching the same dashboard and all refresh simultaneously, deduplicate to a single backend query. All 100 users wait on the same in-flight request (using a singleflight/request-coalescing pattern).</li>
+            <li>Sizing class: Distributed system (5,000&ndash;15,000 queries/sec, TB-scale data sources). Stateless query layer, Redis result cache, priority scheduler, fan-out with per-source timeouts.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout info">
+        <strong>Two-number method:</strong> 10,000 users / 30s refresh &times; 15 widgets = 5,000 queries/sec. If each query takes 200ms to execute against the TSDB, and there is no caching, that requires 5,000 &times; 0.2s = 1,000 TSDB cores just for dashboard queries. With 80% cache hit rate, only 1,000 queries/sec reach the TSDB, requiring 200 TSDB cores. Cache hit rate is the most important number in the entire system &mdash; more important than any other optimization.
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h3>Infrastructure Reference: Capacity &amp; Throughput per Node</h3>
+        <table>
+          <tr>
+            <th>System</th>
+            <th>Node Storage</th>
+            <th>RAM per Node</th>
+            <th>Write Throughput</th>
+            <th>Read Throughput</th>
+            <th>Key Constraint</th>
+          </tr>
+          <tr>
+            <td><strong>Postgres</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>64&ndash;256 GB</td>
+            <td>1k&ndash;10k writes/sec (ACID + fsync)</td>
+            <td>10k&ndash;100k QPS (indexed)</td>
+            <td>Single writer; read scale via replicas; ~500 connections (use PgBouncer)</td>
+          </tr>
+          <tr>
+            <td><strong>Redis</strong></td>
+            <td>RAM only</td>
+            <td>32&ndash;128 GB usable</td>
+            <td>100k&ndash;500k ops/sec</td>
+            <td>500k&ndash;1M ops/sec</td>
+            <td>RAM is the hard ceiling; single-threaded command loop; Redis Cluster for horizontal scale</td>
+          </tr>
+          <tr>
+            <td><strong>Kafka</strong></td>
+            <td>1&ndash;8 TB disk</td>
+            <td>32&ndash;64 GB (page cache)</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>100&ndash;500 MB/s per broker</td>
+            <td>Partitions are the parallelism unit; max ~4k partitions/broker; throughput scales linearly with brokers</td>
+          </tr>
+          <tr>
+            <td><strong>Cassandra</strong></td>
+            <td>1&ndash;4 TB SSD</td>
+            <td>32&ndash;64 GB</td>
+            <td>10k&ndash;100k writes/sec</td>
+            <td>5k&ndash;50k reads/sec</td>
+            <td>Optimized for writes (LSM); reads expensive if not partition-key-aligned; RF=3 typical</td>
+          </tr>
+          <tr>
+            <td><strong>TSDB</strong></td>
+            <td>1&ndash;8 TB SSD</td>
+            <td>32&ndash;128 GB</td>
+            <td>1M&ndash;10M samples/sec</td>
+            <td>100&ndash;1k queries/sec</td>
+            <td>Cardinality is the real limit; ~1 KB RAM per active series; Gorilla ~16 bytes/point</td>
+          </tr>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- DATA MODELS & SCHEMAS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="models">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Data Models &amp; Schemas</h2>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <h3>Dashboard Query Request (frontend to query layer)</h3>
+            <table>
+              <thead>
+                <tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>query_id</code></td><td>UUID</td><td>Idempotency key; used for deduplication</td></tr>
+                <tr><td><code>org_id</code></td><td>text</td><td>Mandatory; enforced at API gateway</td></tr>
+                <tr><td><code>widget_id</code></td><td>UUID</td><td>Which dashboard widget this query is for</td></tr>
+                <tr><td><code>query_type</code></td><td>enum</td><td>metric, log, trace</td></tr>
+                <tr><td><code>expression</code></td><td>text</td><td>The query expression e.g. <code>avg:system.cpu.user{$host} by {service}</code></td></tr>
+                <tr><td><code>time_range</code></td><td>{start_ms: int64, end_ms: int64}</td><td>Query window; end_ms is often "now"</td></tr>
+                <tr><td><code>resolution</code></td><td>enum</td><td>auto, 15s, 1m, 1h — auto = backend selects based on time range</td></tr>
+                <tr><td><code>template_vars</code></td><td>map[string]string</td><td>e.g. <code>{host: web-01, env: prod}</code>; substituted into expression</td></tr>
+                <tr><td><code>priority</code></td><td>enum</td><td>realtime (auto-refresh), interactive (user-triggered), background</td></tr>
+                <tr><td><code>timeout_ms</code></td><td>int</td><td>Client-side timeout; default 5,000ms</td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">Template variables are resolved in the query layer before the expression is sent to the backend. <code>avg:system.cpu.user{$host}</code> with template_vars <code>{host: web-01}</code> becomes <code>avg:system.cpu.user{host:web-01}</code> before cache key computation. This ensures two users with the same template variable values share a cache entry.</div>
+          </div>
+
+          <div class="card">
+            <h3>Cache Entry (stored in Redis)</h3>
+            <table>
+              <thead>
+                <tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>key</code></td><td><code>qc:{org_id}:{query_hash}</code></td><td>Redis string; query_hash = SHA256(resolved_expression + time_range_bucket + resolution)</td></tr>
+                <tr><td><code>value</code></td><td>bytes</td><td>Serialized query result (protobuf or msgpack); compressed with zstd</td></tr>
+                <tr><td><code>size</code></td><td>int</td><td>Bytes; used for cache eviction priority (prefer evicting large entries)</td></tr>
+                <tr><td><code>computed_at_ms</code></td><td>int64</td><td>When this result was computed; for staleness checks</td></tr>
+                <tr><td><code>ttl_sec</code></td><td>int</td><td>30s for real-time queries (last 1h); 300s for day range; 3600s for week+</td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">Cache TTL is proportional to the query time range. A query over the last 1 hour produces results that are stale within 30 seconds (new data arrives constantly). A query over the last 30 days produces results that change slowly; a 5-minute TTL is acceptable. This tiered TTL policy reduces backend load for historical queries significantly.</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="card">
+            <h3>Query Plan (produced by query planner, internal)</h3>
+            <table>
+              <thead>
+                <tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>plan_id</code></td><td>UUID</td><td>Internal; for distributed tracing of the query</td></tr>
+                <tr><td><code>source</code></td><td>enum</td><td>tsdb, log_index, trace_store, composite (multiple)</td></tr>
+                <tr><td><code>resolved_expression</code></td><td>text</td><td>Post-template-variable substitution</td></tr>
+                <tr><td><code>time_range_bucket</code></td><td>{start_ms, end_ms}</td><td>Aligned to resolution boundary (e.g. floor to nearest 30s for realtime)</td></tr>
+                <tr><td><code>resolution_selected</code></td><td>string</td><td>15s for &le;1h range; 1m for &le;2d; 1h for &le;5y</td></tr>
+                <tr><td><code>backend_shards</code></td><td>[]ShardRef</td><td>Which TSDB / log / trace shards to query</td></tr>
+                <tr><td><code>fan_out_count</code></td><td>int</td><td>Number of parallel backend requests to make</td></tr>
+                <tr><td><code>merge_strategy</code></td><td>enum</td><td>time_series_merge, log_merge, trace_lookup</td></tr>
+                <tr><td><code>timeout_per_shard_ms</code></td><td>int</td><td>How long to wait for each shard (default 2,000ms)</td></tr>
+                <tr><td><code>degraded_ok</code></td><td>bool</td><td>If true, return partial results if some shards time out</td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">The <code>degraded_ok</code> flag is critical for reliability. For real-time dashboards during an incident (when backends are under load), returning partial results (e.g., 14 of 16 shards responded) with a 'partial' header is better than timing out entirely. The user sees 87.5% of the data rather than nothing.</div>
+          </div>
+
+          <div class="card">
+            <h3>Priority Queue Entry (for scheduling in the query layer)</h3>
+            <table>
+              <thead>
+                <tr><th>Field</th><th>Type</th><th>Notes</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>query_id</code></td><td>UUID</td><td>Reference to the query request</td></tr>
+                <tr><td><code>priority</code></td><td>int</td><td>1=realtime, 2=interactive, 3=background</td></tr>
+                <tr><td><code>enqueued_at_ms</code></td><td>int64</td><td>For queue age monitoring and starvation prevention</td></tr>
+                <tr><td><code>org_id</code></td><td>text</td><td>For per-org fairness (no single org can monopolize priority queue)</td></tr>
+                <tr><td><code>estimated_cost_ms</code></td><td>int</td><td>Predicted query execution time (ML model or heuristic based on expression + time range)</td></tr>
+                <tr><td><code>retry_count</code></td><td>int</td><td>Number of times this query has been attempted (for backoff)</td></tr>
+              </tbody>
+            </table>
+            <div class="schema-note">Priority scheduling with per-org fairness: within the same priority level, queries from different orgs are round-robin scheduled. This prevents one org from submitting 1,000 interactive queries and starving all other orgs' real-time queries at the same priority level.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 3: ARCHITECTURE -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="sketch">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 3: Architecture</h2>
+        <span class="time-badge">10&ndash;25 min</span>
+      </div>
+
+      <div class="diagram-wrap">
+        <svg viewBox="0 0 1400 965" width="100%" style="min-width:960px; display:block;">
+          <defs>
+            <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L8,3 z" fill="#8b949e"/>
+            </marker>
+          </defs>
+
+          <!-- Panel backgrounds -->
+          <rect x="20" y="20" width="340" height="860" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <rect x="380" y="20" width="620" height="860" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <rect x="1020" y="20" width="360" height="860" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+
+          <!-- Panel labels -->
+          <text x="190" y="48" text-anchor="middle" fill="#8b949e" font-size="12" font-weight="700" letter-spacing="1.5" font-family="system-ui,sans-serif">QUERY INGRESS</text>
+          <text x="690" y="48" text-anchor="middle" fill="#8b949e" font-size="12" font-weight="700" letter-spacing="1.5" font-family="system-ui,sans-serif">QUERY EXECUTION</text>
+          <text x="1200" y="48" text-anchor="middle" fill="#8b949e" font-size="12" font-weight="700" letter-spacing="1.5" font-family="system-ui,sans-serif">DATA SOURCES</text>
+
+          <!-- ── QUERY INGRESS ── -->
+          <!-- Dashboard UI -->
+          <rect x="50" y="70" width="280" height="60" rx="6" fill="#0d1e33" stroke="#58a6ff" stroke-width="1.5"/>
+          <text x="190" y="96" text-anchor="middle" fill="#58a6ff" font-size="13" font-weight="700" font-family="system-ui,sans-serif">Dashboard UI</text>
+          <text x="190" y="114" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">widgets trigger queries on load + auto-refresh every 30s</text>
+
+          <!-- Arrow down -->
+          <line x1="190" y1="130" x2="190" y2="158" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- API Gateway -->
+          <rect x="50" y="160" width="280" height="60" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1.5"/>
+          <text x="190" y="186" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700" font-family="system-ui,sans-serif">API Gateway</text>
+          <text x="190" y="204" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">auth; org_id injection; rate limiting (per-org query rate)</text>
+
+          <!-- Arrow down -->
+          <line x1="190" y1="220" x2="190" y2="248" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Query Frontend -->
+          <rect x="50" y="250" width="280" height="70" rx="6" fill="#1f1a0e" stroke="#d29922" stroke-width="1.5"/>
+          <text x="190" y="278" text-anchor="middle" fill="#d29922" font-size="13" font-weight="700" font-family="system-ui,sans-serif">Query Frontend (50 pods)</text>
+          <text x="190" y="296" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">stateless; resolves template vars; builds cache key;</text>
+          <text x="190" y="310" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">checks cache</text>
+
+          <!-- Arrow right to Redis Cache -->
+          <line x1="330" y1="285" x2="380" y2="285" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4,3"/>
+          <text x="353" y="278" text-anchor="middle" fill="#8b949e" font-size="11" font-family="system-ui,sans-serif">check</text>
+
+          <!-- Result Cache -->
+          <rect x="50" y="370" width="280" height="70" rx="6" fill="#0d2518" stroke="#39d353" stroke-width="1.5"/>
+          <text x="190" y="398" text-anchor="middle" fill="#39d353" font-size="13" font-weight="700" font-family="system-ui,sans-serif">Result Cache (Redis Cluster)</text>
+          <text x="190" y="416" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">cache hit: return immediately;</text>
+          <text x="190" y="430" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">cache miss: forward to scheduler</text>
+
+          <!-- Arrow from Frontend down to Cache -->
+          <line x1="190" y1="320" x2="190" y2="368" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Cache miss arrow to scheduler -->
+          <path d="M330,405 Q360,405 380,320" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#arr)"/>
+          <text x="362" y="380" fill="#8b949e" font-size="11" font-family="system-ui,sans-serif">miss</text>
+
+          <!-- ── QUERY EXECUTION ── -->
+          <!-- Priority Scheduler -->
+          <rect x="410" y="70" width="560" height="75" rx="6" fill="#1a1430" stroke="#bc8cff" stroke-width="1.5"/>
+          <text x="690" y="100" text-anchor="middle" fill="#bc8cff" font-size="13" font-weight="700" font-family="system-ui,sans-serif">Priority Scheduler</text>
+          <text x="690" y="118" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">three-level priority queue (realtime &gt; interactive &gt; background);</text>
+          <text x="690" y="133" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">per-org fairness within each level</text>
+
+          <!-- Arrow down -->
+          <line x1="690" y1="145" x2="690" y2="178" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Request Coalescer -->
+          <rect x="410" y="180" width="560" height="65" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1.5"/>
+          <text x="690" y="206" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700" font-family="system-ui,sans-serif">Request Coalescer (Singleflight)</text>
+          <text x="690" y="224" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">deduplicates identical in-flight queries: 100 users watching same dashboard &rarr; 1 backend call; all wait on same result</text>
+          <text x="690" y="239" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif"></text>
+
+          <!-- Arrow down -->
+          <line x1="690" y1="245" x2="690" y2="278" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Query Planner -->
+          <rect x="410" y="280" width="560" height="60" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1.5"/>
+          <text x="690" y="306" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700" font-family="system-ui,sans-serif">Query Planner</text>
+          <text x="690" y="325" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">selects resolution (15s/1m/1h); selects backend shards; builds fan-out plan</text>
+
+          <!-- Arrow down -->
+          <line x1="690" y1="340" x2="690" y2="373" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Fan-out Executor -->
+          <rect x="410" y="375" width="560" height="70" rx="6" fill="#1f1a0e" stroke="#d29922" stroke-width="1.5"/>
+          <text x="690" y="401" text-anchor="middle" fill="#d29922" font-size="13" font-weight="700" font-family="system-ui,sans-serif">Fan-out Executor</text>
+          <text x="690" y="419" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">parallel requests to N shards per source type; per-shard timeout 2s;</text>
+          <text x="690" y="434" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">degraded_ok if &lt; 20% shards fail</text>
+
+          <!-- Arrows to data sources -->
+          <line x1="970" y1="410" x2="1018" y2="390" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+          <line x1="970" y1="410" x2="1018" y2="490" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+          <line x1="970" y1="410" x2="1018" y2="590" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Arrow down to Result Merger -->
+          <line x1="690" y1="445" x2="690" y2="503" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Result Merger -->
+          <rect x="410" y="505" width="560" height="60" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1.5"/>
+          <text x="690" y="531" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700" font-family="system-ui,sans-serif">Result Merger</text>
+          <text x="690" y="549" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">merges time-series across shards; sorts log results by timestamp; assembles trace spans</text>
+
+          <!-- Arrow down to Cache Writer -->
+          <line x1="690" y1="565" x2="690" y2="598" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Cache Writer -->
+          <rect x="410" y="600" width="560" height="60" rx="6" fill="#0d2518" stroke="#39d353" stroke-width="1.5"/>
+          <text x="690" y="626" text-anchor="middle" fill="#39d353" font-size="13" font-weight="700" font-family="system-ui,sans-serif">Cache Writer (async)</text>
+          <text x="690" y="644" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">writes result to Redis cache with computed TTL; non-blocking (result returned to user first)</text>
+
+          <!-- Arrow down to Response Serializer -->
+          <line x1="690" y1="660" x2="690" y2="693" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arr)"/>
+
+          <!-- Response Serializer -->
+          <rect x="410" y="695" width="560" height="60" rx="6" fill="#1c2128" stroke="#30363d" stroke-width="1.5"/>
+          <text x="690" y="721" text-anchor="middle" fill="#e6edf3" font-size="13" font-weight="700" font-family="system-ui,sans-serif">Response Serializer</text>
+          <text x="690" y="739" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">serializes to protobuf/msgpack; zstd compresses; returns to Query Frontend</text>
+
+          <!-- Arrow back to Query Frontend (response path) -->
+          <path d="M410,725 Q200,800 190,480" fill="none" stroke="#3fb950" stroke-width="1.2" stroke-dasharray="5,3" marker-end="url(#arr)"/>
+          <text x="165" y="680" fill="#3fb950" font-size="11" font-family="system-ui,sans-serif">response</text>
+
+          <!-- ── DATA SOURCES ── -->
+          <!-- TSDB -->
+          <rect x="1048" y="340" width="300" height="80" rx="6" fill="#1f1a0e" stroke="#d29922" stroke-width="1.5"/>
+          <text x="1198" y="370" text-anchor="middle" fill="#d29922" font-size="13" font-weight="700" font-family="system-ui,sans-serif">TSDB (hot + warm tier)</text>
+          <text x="1198" y="388" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">metric range queries;</text>
+          <text x="1198" y="403" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">pre-aggregated rollups by resolution</text>
+
+          <!-- Log Index -->
+          <rect x="1048" y="450" width="300" height="80" rx="6" fill="#0d1e33" stroke="#58a6ff" stroke-width="1.5"/>
+          <text x="1198" y="480" text-anchor="middle" fill="#58a6ff" font-size="13" font-weight="700" font-family="system-ui,sans-serif">Log Index + S3</text>
+          <text x="1198" y="498" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">full-text + field-filter queries;</text>
+          <text x="1198" y="513" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">S3 for field-only scan</text>
+
+          <!-- Trace Store -->
+          <rect x="1048" y="560" width="300" height="80" rx="6" fill="#1a1430" stroke="#bc8cff" stroke-width="1.5"/>
+          <text x="1198" y="590" text-anchor="middle" fill="#bc8cff" font-size="13" font-weight="700" font-family="system-ui,sans-serif">Trace Store (Cassandra)</text>
+          <text x="1198" y="608" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">trace lookup by ID;</text>
+          <text x="1198" y="623" text-anchor="middle" fill="#8b949e" font-size="12" font-family="system-ui,sans-serif">service graph from TSDB</text>
+
+          <!-- Return arrows from data sources to fan-out -->
+          <line x1="1048" y1="380" x2="972" y2="420" stroke="#3fb950" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arr)"/>
+          <line x1="1048" y1="490" x2="972" y2="430" stroke="#3fb950" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arr)"/>
+          <line x1="1048" y1="600" x2="972" y2="440" stroke="#3fb950" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arr)"/>
+
+          <!-- ═══ SHARED INFRA FOOTER ═══ -->
+          <rect x="20" y="755" width="1360" height="200" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+          <text x="700" y="773" text-anchor="middle" fill="#8b949e" font-size="13" font-weight="700" font-family="system-ui,sans-serif" letter-spacing="1">SHARED INFRASTRUCTURE</text>
+
+          <text x="190" y="791" text-anchor="middle" fill="#39d353" font-size="15" font-weight="700" font-family="system-ui,sans-serif">Redis</text>
+          <text x="190" y="807" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui,sans-serif">result cache per (query, time_range)</text>
+          <text x="190" y="823" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui,sans-serif">cluster mode &middot; singleflight coalescing</text>
+          <text x="190" y="839" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui,sans-serif">TTL by query resolution &middot; async writer</text>
+
+          <text x="530" y="791" text-anchor="middle" fill="#d29922" font-size="15" font-weight="700" font-family="system-ui,sans-serif">TSDB</text>
+          <text x="530" y="807" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui,sans-serif">metric store (hot SSD + warm S3-IA)</text>
+          <text x="530" y="823" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui,sans-serif">pre-aggregated rollups by resolution</text>
+          <text x="530" y="839" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui,sans-serif">fan-out across 256 shards</text>
+
+          <text x="870" y="791" text-anchor="middle" fill="#58a6ff" font-size="15" font-weight="700" font-family="system-ui,sans-serif">Log Index + S3</text>
+          <text x="870" y="807" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui,sans-serif">per-(org_id, day) RocksDB index shards</text>
+          <text x="870" y="823" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui,sans-serif">S3 for field-only scans (cold path)</text>
+          <text x="870" y="839" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui,sans-serif">field_index.bin + raw log objects</text>
+
+          <text x="1210" y="791" text-anchor="middle" fill="#bc8cff" font-size="15" font-weight="700" font-family="system-ui,sans-serif">Cassandra</text>
+          <text x="1210" y="807" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui,sans-serif">trace store &middot; partition by trace_id</text>
+          <text x="1210" y="823" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui,sans-serif">RF=3 &middot; QUORUM reads &middot; 7-day TTL</text>
+          <text x="1210" y="839" text-anchor="middle" fill="#6b7880" font-size="12" font-family="system-ui,sans-serif">append-only &middot; no hot-row contention</text>
+
+          <line x1="30" y1="855" x2="1370" y2="855" stroke="#21262d" stroke-width="0.5"/>
+
+          <text x="190" y="868" text-anchor="middle" fill="#556068" font-size="11" font-style="italic" font-family="system-ui,sans-serif">if down:</text>
+          <text x="530" y="868" text-anchor="middle" fill="#556068" font-size="11" font-style="italic" font-family="system-ui,sans-serif">if down:</text>
+          <text x="870" y="868" text-anchor="middle" fill="#556068" font-size="11" font-style="italic" font-family="system-ui,sans-serif">if down:</text>
+          <text x="1210" y="868" text-anchor="middle" fill="#556068" font-size="11" font-style="italic" font-family="system-ui,sans-serif">if down:</text>
+
+          <text x="190" y="884" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui,sans-serif">all queries go to TSDB / Cassandra directly</text>
+          <text x="190" y="900" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui,sans-serif">cache stampede risk; singleflight still helps</text>
+
+          <text x="530" y="884" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui,sans-serif">metric widget panels return 503</text>
+          <text x="530" y="900" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui,sans-serif">warm only down: recent ok; historical fails</text>
+
+          <text x="870" y="884" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui,sans-serif">log panels return 503</text>
+          <text x="870" y="900" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui,sans-serif">metric + trace panels unaffected</text>
+
+          <text x="1210" y="884" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui,sans-serif">RF=3 QUORUM: 1 node down is transparent</text>
+          <text x="1210" y="900" text-anchor="middle" fill="#c9a44a" font-size="12" font-family="system-ui,sans-serif">quorum loss: trace panels return 503</text>
+        </svg>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- TECHNOLOGY DECISIONS -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="tech">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Technology Decisions</h2>
+        <span class="time-badge">25&ndash;35 min</span>
+      </div>
+
+      <div class="card">
+        <h3>Component Technology Decisions</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Component</th>
+              <th>Choice</th>
+              <th>Why</th>
+              <th>Trade-off</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Result cache</strong></td>
+              <td>Redis Cluster (consistent hashing)</td>
+              <td>3 GB active cache fits in RAM; &lt; 1ms read latency; cluster allows horizontal scale</td>
+              <td>Redis is a single point of latency on every cache miss; must be on same network segment as query frontend; round-trip budget: &lt; 0.5ms</td>
+            </tr>
+            <tr>
+              <td><strong>Cache key</strong></td>
+              <td>SHA256(org_id + resolved_expression + time_range_bucket + resolution)</td>
+              <td>Deterministic; two users with same query share the same key</td>
+              <td><code>time_range_bucket</code> must align to a fixed grid (e.g., round start_time to nearest resolution interval); otherwise two queries at t=00:00.001 and t=00:00.002 produce different keys and both miss cache</td>
+            </tr>
+            <tr>
+              <td><strong>Request coalescing</strong></td>
+              <td>Singleflight (in-process per query frontend pod)</td>
+              <td>Eliminates thundering herd when many users refresh simultaneously; all waiters get the same result</td>
+              <td>Singleflight only deduplicates within one pod; for cross-pod deduplication, use Redis SET NX to claim a query and have other pods wait on a Redis pub/sub channel for the result</td>
+            </tr>
+            <tr>
+              <td><strong>Priority queue</strong></td>
+              <td>In-process three-tier queue with per-org token buckets</td>
+              <td>O(1) enqueue and dequeue; per-org fairness prevents large orgs from starving small orgs</td>
+              <td>Queue depth must be bounded (max 10,000 entries); reject excess with 429; alert on queue depth &gt; 1,000</td>
+            </tr>
+            <tr>
+              <td><strong>Resolution selection</strong></td>
+              <td>Auto-select based on time range</td>
+              <td>Reduces backend data volume: a 30-day query using 15s resolution would return 172,800 data points per series; 1h resolution returns 720 points; 99% reduction in data transfer</td>
+              <td>Auto-selection means users cannot see sub-minute granularity for &gt; 24h queries; must expose resolution in UI to set user expectations</td>
+            </tr>
+            <tr>
+              <td><strong>Fan-out timeout</strong></td>
+              <td>2s per shard, degrade on &lt; 20% shard failure</td>
+              <td>Prevents one slow shard from blocking the entire query</td>
+              <td>If &gt; 20% of shards fail, return an error (not degraded); the threshold is configurable per query type</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- ZOOM: CACHE KEY DESIGN & TTL POLICY -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="zoom">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Zoom: Cache Key Design &amp; TTL Policy</h2>
+        <span class="time-badge">35&ndash;50 min</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>The Time-Range Alignment Problem</h3>
+          <ul class="bullets">
+            <li>Naive cache key uses the exact start_time and end_time from the request. Two users refresh 100ms apart: user A queries [T-3600, T0]; user B queries [T-3600, T1] where T1 = T0 + 100ms. Different keys; both miss cache. At 5,000 queries/sec with 30s refresh intervals, there are ~167 distinct time windows per second. Cache hit rate approaches 0%.</li>
+            <li>Fix: round the end_time to the nearest resolution boundary. For a 15s-resolution query, round end_time to <code>floor(end_time / 15000) &times; 15000</code>. Now all users querying "last 1 hour" within the same 15-second window share the same cache key.</li>
+            <li>Effect: within a 15-second window, all users see the same result. Maximum staleness = 15 seconds for real-time queries. This is acceptable for a 30-second auto-refresh dashboard.</li>
+            <li>Tradeoff: a user who refreshes manually at t=14.9s gets data that is up to 14.9 seconds stale. User who refreshes at t=15.1s gets fresh data. User perception: "the dashboard sometimes updates, sometimes doesn't." Mitigated by showing the "last updated" timestamp on each widget.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>TTL Policy by Query Range</h3>
+          <ul class="bullets">
+            <li><strong>Last 15 minutes (real-time): TTL = 15 seconds.</strong> Data changes every 10&ndash;15 seconds; cache any longer and real-time widgets show stale spikes.</li>
+            <li><strong>Last 1 hour: TTL = 30 seconds.</strong> Matches the auto-refresh interval. Users see at most one stale refresh.</li>
+            <li><strong>Last 24 hours: TTL = 120 seconds.</strong> Hourly context changes rarely in 2 minutes; historical trend is stable.</li>
+            <li><strong>Last 7 days: TTL = 600 seconds.</strong> Weekly view changes slowly; 10 minutes of staleness is imperceptible.</li>
+            <li><strong>Last 30 days and beyond: TTL = 3,600 seconds.</strong> Monthly and quarterly views are used for reporting, not live monitoring. 1-hour cache is appropriate.</li>
+            <li><strong>Forced invalidation:</strong> if a user explicitly clicks "refresh," bypass the cache entirely (add <code>cache_bypass=true</code> to the request). Do not write the fresh result back to cache (it would overwrite a valid cache entry for other users).</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> The cache is useless if the key granularity is too fine. The insight is that users do not need the last 3600 seconds of data &mdash; they need the last 3600 seconds rounded to the nearest resolution interval. For a 15-second resolution query, there are only 4 distinct 'now' values per minute. All users within the same 15-second bucket share one cache entry. A 15-second TTL with a 15-second bucket alignment means the cache is always warm, and users see data that is at most 30 seconds stale (one bucket + one TTL). Interviewers will often overlook this alignment detail &mdash; mentioning it signals real production experience with caching.
+      </div>
+
+      <div class="grid-2">
+        <div class="tradeoff-item">
+          <h4>Staleness vs. cache effectiveness</h4>
+          <p style="font-size:12px;color:var(--muted);margin-bottom:8px">15-second time bucket alignment</p>
+          <div class="chose"><strong>Chose:</strong> Accept up to 15s staleness to maximize cache sharing.</div>
+          <div class="gave"><strong>Gave up:</strong> Users on a 5-second auto-refresh see the same data for 3 consecutive refreshes.</div>
+          <div class="when">Real-time alerting uses a separate pipeline (not dashboards). Dashboards show trends, not individual data points; 15s staleness is indistinguishable from live for human observers.</div>
+        </div>
+
+        <div class="tradeoff-item">
+          <h4>Degraded responses</h4>
+          <p style="font-size:12px;color:var(--muted);margin-bottom:8px">Return partial results if &le;20% of shards fail</p>
+          <div class="chose"><strong>Chose:</strong> Partial results with a 'degraded' header.</div>
+          <div class="gave"><strong>Gave up:</strong> Widget may show incomplete data without the user realizing it (unless they notice the header).</div>
+          <div class="when">During incidents (when degraded mode is most likely), users need something, not nothing. Show the data you have; indicate in the widget footer which shards responded.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 5: HARDEN -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="harden">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 5: Harden</h2>
+        <span class="time-badge">50&ndash;55 min</span>
+      </div>
+
+      <div class="card">
+        <h3>Failure Mode Checklist</h3>
+        <ul class="checklist">
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Thundering herd on cache expiry</strong>
+              <span> &mdash; all 10,000 users refresh simultaneously (e.g., start of business hour). All queries miss cache. 5,000 queries hit the TSDB simultaneously. Mitigated by: request coalescing (singleflight reduces to 1 backend call per unique query); TTL jitter (add &plusmn;10% random jitter to cache TTL to prevent synchronized expiry); priority scheduler (queues burst; processes at controlled rate).</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Backend shard timeout</strong>
+              <span> &mdash; one TSDB shard is slow (GC pause, compaction). All queries involving that shard take &gt; 2 seconds. Mitigated by: per-shard 2-second timeout; <code>degrade_ok</code> flag returns partial results from the 15 of 16 healthy shards; widget shows a warning icon.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <div class="check-text">
+              <strong>Cache eviction under memory pressure</strong>
+              <span> &mdash; Redis evicts cache entries under high memory usage (LRU eviction). Suddenly 60% of queries miss cache. TSDB receives 3,000 queries/sec (3&times; normal). Mitigated: configure Redis <code>maxmemory-policy</code> to <code>allkeys-lru</code>; add a second Redis replica to double cache capacity before hitting limits. Alert on cache eviction rate &gt; 0.1%.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Priority queue starvation</strong>
+              <span> &mdash; an org submits 10,000 background queries (dashboard export), starving real-time queries. Mitigated by: per-org token bucket within each priority level. Each org can contribute at most 10% of the queue at each priority level. Background queries from one org cannot starve others' real-time queries.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon">&#10003;</span>
+            <div class="check-text">
+              <strong>Query timeout cascade</strong>
+              <span> &mdash; a slow query causes the Query Frontend pod's goroutine pool to fill up, making the pod slow for all queries. Mitigated by: per-query context cancellation (Go <code>context.WithTimeout</code>); a slow query is cancelled at 5 seconds and returns a 504 to the user; other queries in the pod are unaffected.</span>
+            </div>
+          </li>
+          <li>
+            <span class="check-icon warn">&#9888;</span>
+            <div class="check-text">
+              <strong>Template variable injection attack</strong>
+              <span> &mdash; a malicious user submits a template variable value like <code>*</code> (wildcard) to expand the query scope and consume excessive backend resources. Mitigated by: template variable values are validated against a whitelist pattern (alphanumeric + hyphen/underscore, max 128 chars). Wildcard characters are rejected at the query frontend before processing.</span>
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Query Performance Monitoring</h3>
+          <ul class="bullets">
+            <li>Per-query latency histogram: p50, p95, p99, p999 tracked per query type and per time range bucket.</li>
+            <li>Cache hit rate tracked per org: drop below 40% triggers investigation.</li>
+            <li>Fan-out shard latency tracked per shard: outliers (&gt; 2&times; median) are pre-emptively excluded from fan-out and flagged for investigation.</li>
+            <li>Queue depth monitored per priority level: alert on depth &gt; 500 entries lasting &gt; 10 seconds.</li>
+            <li>Resolution mismatch: if auto-selected resolution differs from what the user expects (UI shows 15s but got 1m), the response includes the actual resolution used.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Cost Controls</h3>
+          <ul class="bullets">
+            <li>Per-org query rate limit: default 100 dashboard queries/sec. Enterprise: 1,000/sec.</li>
+            <li>Per-query result size limit: 10 MB serialized. Queries returning &gt; 10 MB are truncated with a warning.</li>
+            <li>Max fan-out: 32 backend shards per query. Queries requiring more shards are rejected with a suggestion to narrow the tag filter.</li>
+            <li>Time range limit by resolution: 1-year queries only allowed at 1-hour resolution. Attempting 1-year at 15s resolution is rejected (would return 2M+ data points per series).</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <!-- PHASE 6: WRAP -->
+    <!-- ═══════════════════════════════════════════════════════ -->
+    <section id="wrap">
+      <div class="phase-label">
+        <div class="phase-dot"></div>
+        <h2>Phase 6: Wrap</h2>
+        <span class="time-badge">55&ndash;60 min</span>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <h3>What I'd Ship First</h3>
+          <ul class="bullets">
+            <li>Query frontend with direct backend fan-out (no cache). Establish baseline latency metrics per backend.</li>
+            <li>Simple Redis cache with exact time range keys (not aligned). Measure actual cache hit rate to validate alignment hypothesis.</li>
+            <li>Priority: all queries treated equally (no priority queue yet).</li>
+            <li>Monitoring: cache hit rate, query latency by type, backend shard latency distribution.</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>What I'd Add Next</h3>
+          <ul class="bullets">
+            <li>Time bucket alignment for cache keys. Measure hit rate improvement (expect 3&ndash;5&times; improvement).</li>
+            <li>Request coalescing (singleflight) within each query frontend pod.</li>
+            <li>Priority scheduler with three levels.</li>
+            <li>Per-org query rate limiting.</li>
+            <li>Degraded response mode (partial results with header).</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h3>Known Risks</h3>
+          <ul class="bullets">
+            <li>Time bucket alignment introduces up to 15s of staleness. Monitor customer support tickets for "dashboard shows wrong data" &mdash; this is the most common complaint.</li>
+            <li>Singleflight deduplication is pod-local. At 50 pods, 50 independent backend calls could still be made for the same query. Cross-pod deduplication via Redis SET NX adds 1ms latency; worth it only if backend load is the bottleneck.</li>
+            <li>Priority queue can be gamed if users mark all queries as "interactive." Need server-side priority classification based on query origin (auto-refresh = realtime; manual = interactive).</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout staff">
+        <strong>Staff signal:</strong> The dashboard query layer is a fan-out and cache problem, not a storage problem. The storage (TSDB, log index, trace store) is designed and built separately. The query layer's job is to make 5,000 queries/sec feel like 1,000 queries/sec to the backends, by using caching, request coalescing, and intelligent resolution selection. The most important design decision is the cache key alignment &mdash; getting it wrong means 0% cache hit rate regardless of how much Redis memory you provision. Getting it right means 80% hit rate with 3 GB of RAM. Mention that the cache key design must be tested empirically with real query logs from production before finalizing.
+      </div>
+    </section>
+
+  </main>
+
+</body>
+
+</html>
